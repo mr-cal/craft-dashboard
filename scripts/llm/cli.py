@@ -588,6 +588,7 @@ async def _status_main(
 
 
 @click.group(invoke_without_command=True)
+@click.version_option(get_worker_version(), prog_name="craft-eval")
 @click.pass_context
 def cli(ctx: click.Context) -> None:
     """LLM evaluation tool for craft-dashboard issues and PRs."""

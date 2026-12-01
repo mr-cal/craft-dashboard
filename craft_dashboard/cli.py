@@ -6,12 +6,14 @@ from typing import TYPE_CHECKING
 
 import click
 import uvicorn
+from scripts.llm.worker_version import get_worker_version
 
 if TYPE_CHECKING:
     from craft_dashboard.settings import Settings
 
 
 @click.group()
+@click.version_option(get_worker_version(), prog_name="craft-dashboard")
 def main() -> None:
     """craft-dashboard: Dashboard and insights for *craft applications."""
 
@@ -278,6 +280,7 @@ main.add_command(main, name="dashboard")
 
 
 @click.group()
+@click.version_option(get_worker_version(), prog_name="craft")
 def craft_main() -> None:
     """CLI for craft applications and dashboard tools."""
 

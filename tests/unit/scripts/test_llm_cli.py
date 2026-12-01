@@ -16,6 +16,12 @@ from scripts.llm.cli import (
 
 
 class TestClearEvaluationsCommand:
+    def test_cli_version_option(self) -> None:
+        runner = CliRunner()
+        result = runner.invoke(cli, ["--version"])
+        assert result.exit_code == 0
+        assert "craft-eval, version" in result.output
+
     def test_help_lists_clear_evaluations_command(self) -> None:
         runner = CliRunner()
 

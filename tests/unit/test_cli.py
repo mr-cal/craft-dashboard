@@ -18,6 +18,20 @@ class TestCLI:
         assert result.exit_code == 0
         assert "craft-dashboard" in result.output
 
+    def test_main_version(self) -> None:
+        """The --version flag reports craft-dashboard version."""
+        runner = CliRunner()
+        result = runner.invoke(main, ["--version"])
+        assert result.exit_code == 0
+        assert "craft-dashboard, version" in result.output
+
+    def test_craft_version(self) -> None:
+        """The 'craft --version' command reports version."""
+        runner = CliRunner()
+        result = runner.invoke(craft_main, ["--version"])
+        assert result.exit_code == 0
+        assert "craft, version" in result.output
+
     def test_craft_dashboard_eval_status_help(self) -> None:
         """The 'craft dashboard eval status --help' command works."""
         runner = CliRunner()
