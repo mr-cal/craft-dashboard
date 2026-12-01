@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     eval_api_token: str = ""
 
     # Minimum worker version required to claim or submit evaluations
-    eval_min_worker_version: str = "0.3.0"
+    eval_min_worker_version: str = "0.4.0"
 
     # The 20-minute open pass collects dependencies, releases, and CI failures
     # only when this much time has passed since that phase last succeeded for

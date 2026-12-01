@@ -49,7 +49,7 @@ class TestClient(FastAPITestClient):
 
     def request(self, method: str, url: str, **kwargs: Any) -> Any:  # type: ignore[override]
         headers = dict(kwargs.pop("headers", None) or {})
-        headers.setdefault("X-Worker-Version", "0.3.0")
+        headers.setdefault("X-Worker-Version", "0.4.0")
         if headers.get("X-Worker-Version") is None:
             del headers["X-Worker-Version"]
         return super().request(method, url, headers=headers, **kwargs)
@@ -2301,7 +2301,7 @@ class TestEvalStatusIntegration:
             "total_open": 5,
             "authenticated_as": "test-token",
             "permissions": ["eval:write", "eval:admin"],
-            "min_worker_version": "0.3.0",
+            "min_worker_version": "0.4.0",
         }
 
         with TestClient(app) as client:
