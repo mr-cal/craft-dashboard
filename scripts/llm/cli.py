@@ -343,11 +343,23 @@ async def _check_llm_endpoint(
                         f"                  Available models: {', '.join(model_ids[:_MAX_VERBOSE_MODELS])}{extra}"
                     )
             elif resp.status_code == HTTP_UNAUTHORIZED:
-                click.secho(
-                    f"  LLM Endpoint:   [UNAUTHORIZED] HTTP 401: Invalid or missing API key for {normalized_url}",
-                    fg="red",
-                    bold=True,
-                )
+                if api_key:
+                    click.secho(
+                        f"  LLM Endpoint:   [UNAUTHORIZED] HTTP 401: API key rejected by {normalized_url}",
+                        fg="red",
+                        bold=True,
+                    )
+                    click.echo(f"                  Server said: {resp.text[:200]}")
+                else:
+                    click.secho(
+                        f"  LLM Endpoint:   [UNAUTHORIZED] HTTP 401: No API key was sent to {normalized_url}",
+                        fg="red",
+                        bold=True,
+                    )
+                    click.echo(
+                        "                  Set LLM_API_KEY (or LOCAL_LLM_API_KEY) to the server's"
+                        " auth.api_key (llm creds get auth.api_key)."
+                    )
                 sys.exit(1)
             elif resp.status_code == HTTP_FORBIDDEN:
                 click.secho(

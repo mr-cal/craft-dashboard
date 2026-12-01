@@ -405,6 +405,9 @@ class TestStatusCliCommand:
             "min_worker_version": "0.1.0",
         }
         mock_models_resp = MagicMock(status_code=401)
+        mock_models_resp.text = (
+            '{"error":"Unauthorized","message":"Valid Bearer token required"}'
+        )
 
         async def _mock_get(url, **kwargs):
             if "status" in url:
@@ -427,6 +430,53 @@ class TestStatusCliCommand:
         assert result.exit_code != 0
         assert "LLM Endpoint:" in result.output
         assert "UNAUTHORIZED" in result.output
+        assert "No API key was sent" in result.output
+        assert "LOCAL_LLM_API_KEY" in result.output
+
+    def test_status_local_llm_rejected_api_key(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("CRAFT_EVAL_TOKEN", "test-token")
+        monkeypatch.setenv("CRAFT_DASHBOARD_URL", "http://testserver")
+        monkeypatch.setenv("LLM_BASE_URL", "http://localhost:11434/v1")
+        monkeypatch.setenv("LLM_API_KEY", "stale-key")
+
+        mock_status_resp = MagicMock(status_code=200)
+        mock_status_resp.json.return_value = {
+            "authenticated_as": "test-bot",
+            "permissions": ["eval:write"],
+            "min_worker_version": "0.1.0",
+        }
+        mock_models_resp = MagicMock(status_code=401)
+        mock_models_resp.text = (
+            '{"error":"Unauthorized","message":"Valid Bearer token required"}'
+        )
+
+        async def _mock_get(url, **kwargs):
+            if "status" in url:
+                return mock_status_resp
+            if "models" in url:
+                return mock_models_resp
+            return MagicMock(status_code=200, json=lambda: {"projects": {}})
+
+        mock_client = AsyncMock()
+        mock_client.get = AsyncMock(side_effect=_mock_get)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=None)
+
+        monkeypatch.setattr(
+            "scripts.llm.cli.httpx.AsyncClient", lambda **kw: mock_client
+        )
+
+        runner = CliRunner()
+        result = runner.invoke(cli, ["status"])
+        assert result.exit_code != 0
+        assert "LLM Endpoint:" in result.output
+        assert "UNAUTHORIZED" in result.output
+        assert "API key rejected by http://localhost:11434/v1" in result.output
+        assert "Server said:" in result.output
+        assert "Valid Bearer token required" in result.output
+        assert "No API key was sent" not in result.output
 
     def test_status_local_llm_missing_ca_cert(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path
