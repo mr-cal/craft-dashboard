@@ -7,6 +7,10 @@ from pathlib import Path
 from pydantic import Field
 from pydantic_settings import BaseSettings
 
+# Minimum worker version required to claim or submit evaluations.
+# Code-only: tied to release tags and intentionally not overridable via env.
+EVAL_MIN_WORKER_VERSION: str = "0.4.0"
+
 
 class Settings(BaseSettings):
     """Application settings, loaded from environment variables or .env file."""
@@ -24,8 +28,17 @@ class Settings(BaseSettings):
     # Eval API token for /api/eval/* endpoints (pull-based evaluation)
     eval_api_token: str = ""
 
-    # Minimum worker version required to claim or submit evaluations
-    eval_min_worker_version: str = "0.4.0"
+    # Minimum worker version required to claim or submit evaluations.
+    _eval_min_worker_version: str = EVAL_MIN_WORKER_VERSION
+
+    @property
+    def eval_min_worker_version(self) -> str:
+        """Minimum worker version required to claim or submit evaluations."""
+        return self._eval_min_worker_version
+
+    @eval_min_worker_version.setter
+    def eval_min_worker_version(self, value: str) -> None:
+        self._eval_min_worker_version = value
 
     # The 20-minute open pass collects dependencies, releases, and CI failures
     # only when this much time has passed since that phase last succeeded for

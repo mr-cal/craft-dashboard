@@ -22,6 +22,16 @@ class TestSettings:
         assert settings.port == 8000
         assert settings.eval_min_worker_version == "0.4.0"
 
+    def test_eval_min_worker_version_ignores_environment_override(
+        self, monkeypatch
+    ) -> None:
+        """eval_min_worker_version is code-only and ignores environment variable overrides."""
+        monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://localhost/test")
+        monkeypatch.setenv("EVAL_MIN_WORKER_VERSION", "0.9.9")
+
+        settings = Settings()
+        assert settings.eval_min_worker_version == "0.4.0"
+
     def test_settings_from_env(self, monkeypatch) -> None:
         """Settings load from environment variables."""
         monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://db:5432/dashboard")
