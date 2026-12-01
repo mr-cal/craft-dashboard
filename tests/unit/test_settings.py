@@ -20,7 +20,7 @@ class TestSettings:
         assert settings.debug is False
         assert settings.host == "127.0.0.1"
         assert settings.port == 8000
-        assert settings.eval_min_worker_version == "0.4.0"
+        assert settings.eval_min_worker_version == "0.5.0"
 
     def test_eval_min_worker_version_ignores_environment_override(
         self, monkeypatch
@@ -30,7 +30,7 @@ class TestSettings:
         monkeypatch.setenv("EVAL_MIN_WORKER_VERSION", "0.9.9")
 
         settings = Settings()
-        assert settings.eval_min_worker_version == "0.4.0"
+        assert settings.eval_min_worker_version == "0.5.0"
 
     def test_settings_from_env(self, monkeypatch) -> None:
         """Settings load from environment variables."""

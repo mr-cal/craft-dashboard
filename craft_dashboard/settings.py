@@ -9,7 +9,7 @@ from pydantic_settings import BaseSettings
 
 # Minimum worker version required to claim or submit evaluations.
 # Code-only: tied to release tags and intentionally not overridable via env.
-EVAL_MIN_WORKER_VERSION: str = "0.4.0"
+EVAL_MIN_WORKER_VERSION: str = "0.5.0"
 
 
 class Settings(BaseSettings):

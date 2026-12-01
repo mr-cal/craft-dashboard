@@ -49,7 +49,7 @@ class TestClient(FastAPITestClient):
 
     def request(self, method: str, url: str, **kwargs: Any) -> Any:  # type: ignore[override]
         headers = dict(kwargs.pop("headers", None) or {})
-        headers.setdefault("X-Worker-Version", "0.4.0")
+        headers.setdefault("X-Worker-Version", "0.5.0")
         if headers.get("X-Worker-Version") is None:
             del headers["X-Worker-Version"]
         return super().request(method, url, headers=headers, **kwargs)
@@ -2260,6 +2260,7 @@ class TestEvalStatusIntegration:
             evaluated_at=now,
             eval_locked_until=None,
             eval_version=OPEN_ISSUE_EVAL_VERSION,
+            issue_data_hash=evaluated_issue.content_hash,
         )
         expired_pending_eval = make_evaluation(
             id=3,
@@ -2301,7 +2302,7 @@ class TestEvalStatusIntegration:
             "total_open": 5,
             "authenticated_as": "test-token",
             "permissions": ["eval:write", "eval:admin"],
-            "min_worker_version": "0.4.0",
+            "min_worker_version": "0.5.0",
         }
 
         with TestClient(app) as client:

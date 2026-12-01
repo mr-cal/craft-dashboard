@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
 _AUTH = {
     "Authorization": "Bearer test-eval-token",
-    "X-Worker-Version": "0.4.0",
+    "X-Worker-Version": "0.5.0",
 }
 
 

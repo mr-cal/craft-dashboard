@@ -11,9 +11,8 @@ from packaging.version import InvalidVersion
 from packaging.version import parse as parse_version
 from pydantic import BaseModel, Field
 from scripts.llm.validation import validate_evaluation_result
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import aliased
 from starlette import status
 
 if TYPE_CHECKING:
@@ -28,10 +27,7 @@ from craft_dashboard.llm.client import OPENROUTER_BASE_URL
 from craft_dashboard.llm.content_hash import compute_content_hash
 from craft_dashboard.llm.embeddings import EmbeddingClient
 from craft_dashboard.llm.evaluation_queue import build_pending_evaluation_query
-from craft_dashboard.llm.evaluator import (
-    current_version_for_item,
-    expected_version_sql_expr,
-)
+from craft_dashboard.llm.evaluator import current_version_for_item
 from craft_dashboard.llm.exceptions import LLMValidationError
 from craft_dashboard.models.commit_scan_evidence_path import CommitScanEvidencePath
 from craft_dashboard.models.eval_queue_snapshot import EvalQueueSnapshot
@@ -973,77 +969,29 @@ async def eval_status(
         select(func.count()).select_from(base_query.subquery())
     )
 
-    # Pending count depends on filter mode
-    if force:
-        pending = total_issues
-    else:
-        latest_evaluation = aliased(LLMEvaluation)
-        pending_query = (
-            select(Issue.id)
-            .join(Project, Issue.project_id == Project.id)
-            .outerjoin(
-                latest_evaluation,
-                (latest_evaluation.issue_id == Issue.id) & latest_evaluation.latest,
-            )
+    # Pending count uses the shared queue definition (same query that
+    # /api/eval/next pulls work with and that the admin queue-depth
+    # snapshots record), so the CLI, the admin page, and the queue itself
+    # agree on what "pending" means: never-evaluated, version-outdated,
+    # placeholder claims, and issues drifted since their last evaluation
+    # (content-hash or evidence-generation mismatch).
+    pending_query = (
+        build_pending_evaluation_query(
+            project=project,
+            open_only=open_only,
+            force=force,
+            incomplete=incomplete,
+            stale_days=stale_days,
+            filtered_issues=get_config(request).filtered_issues,
+            now=now,
+            for_update=False,
         )
-        if open_only:
-            pending_query = pending_query.where(Issue.state == "open")
-        if project:
-            pending_query = pending_query.where(Project.name == project)
-        if excl is not None:
-            pending_query = pending_query.where(excl)
-
-        if incomplete:
-            pending_query = pending_query.where(
-                or_(
-                    latest_evaluation.id.is_(None),
-                    latest_evaluation.summary.is_(None),
-                    latest_evaluation.summary == "",
-                    (
-                        (Issue.state == "open")
-                        & or_(
-                            latest_evaluation.scores.is_(None),
-                            latest_evaluation.suggested_action.is_(None),
-                            latest_evaluation.suggested_action == "",
-                        )
-                    ),
-                )
-            )
-        elif stale_days > 0:
-            cutoff = now - timedelta(days=stale_days)
-            pending_query = pending_query.where(
-                or_(
-                    latest_evaluation.id.is_(None),
-                    latest_evaluation.evaluated_at < cutoff,
-                )
-            )
-        else:
-            expected_version = expected_version_sql_expr()
-            old_version = or_(
-                latest_evaluation.eval_version.is_(None),
-                latest_evaluation.eval_version != expected_version,
-            )
-            old_version_unlocked = old_version & or_(
-                latest_evaluation.eval_locked_until.is_(None),
-                latest_evaluation.eval_locked_until <= now,
-            )
-            pending_query = pending_query.where(
-                or_(
-                    latest_evaluation.id.is_(None),
-                    old_version_unlocked,
-                    (
-                        (latest_evaluation.model_name == "pending")
-                        & or_(
-                            latest_evaluation.eval_locked_until.is_(None),
-                            latest_evaluation.eval_locked_until <= now,
-                        )
-                    ),
-                )
-            )
-
-        pending = await session.scalar(
-            select(func.count()).select_from(pending_query.subquery())
-        )
+        .with_only_columns(Issue.id)
+        .order_by(None)
+    )
+    pending = await session.scalar(
+        select(func.count()).select_from(pending_query.subquery())
+    )
 
     return {
         "pending": pending or 0,
