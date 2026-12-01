@@ -274,3 +274,12 @@ def _register_llm_commands() -> None:
 
 
 _register_llm_commands()
+main.add_command(main, name="dashboard")
+
+
+@click.group()
+def craft_main() -> None:
+    """CLI for craft applications and dashboard tools."""
+
+
+craft_main.add_command(main, name="dashboard")

@@ -43,6 +43,7 @@ Issues = "https://github.com/mr-cal/craft-dashboard/issues"
 [project.scripts]
 craft-dashboard = "craft_dashboard.cli:main"
 craft-eval = "scripts.llm.cli:cli"
+craft = "craft_dashboard.cli:craft_main"
 
 [dependency-groups]
 lint = [

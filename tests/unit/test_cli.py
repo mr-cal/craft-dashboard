@@ -3,7 +3,7 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from click.testing import CliRunner
-from craft_dashboard.cli import main
+from craft_dashboard.cli import craft_main, main
 
 
 class TestCLI:
@@ -17,6 +17,21 @@ class TestCLI:
 
         assert result.exit_code == 0
         assert "craft-dashboard" in result.output
+
+    def test_craft_dashboard_eval_status_help(self) -> None:
+        """The 'craft dashboard eval status --help' command works."""
+        runner = CliRunner()
+        result = runner.invoke(craft_main, ["dashboard", "eval", "status", "--help"])
+        assert result.exit_code == 0
+        assert "--llm-url" in result.output
+        assert "Check connectivity" in result.output
+
+    def test_craft_dashboard_alias_on_main(self) -> None:
+        """The 'dashboard' alias on main works."""
+        runner = CliRunner()
+        result = runner.invoke(main, ["dashboard", "eval", "status", "--help"])
+        assert result.exit_code == 0
+        assert "--llm-url" in result.output
 
     def test_serve_command_exists(self) -> None:
         """The 'serve' subcommand exists."""

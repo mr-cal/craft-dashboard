@@ -10,6 +10,7 @@ from scripts.llm.cli import (
     _clear_main,
     _count_evaluations,
     _delete_evaluations,
+    _model_matches,
     cli,
 )
 
@@ -244,6 +245,279 @@ class TestStatusCliCommand:
         assert result.exit_code != 0
         assert "UPGRADE REQUIRED" in result.output
         assert "uvx --upgrade craft-eval" in result.output
+
+    def test_status_local_llm_success(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("CRAFT_EVAL_TOKEN", "test-token")
+        monkeypatch.setenv("CRAFT_DASHBOARD_URL", "http://testserver")
+        monkeypatch.setenv("LLM_BASE_URL", "http://localhost:11434/v1")
+        monkeypatch.setenv("LLM_MODEL", "qwen/qwen3.8-27b")
+
+        mock_status_resp = MagicMock()
+        mock_status_resp.status_code = 200
+        mock_status_resp.json.return_value = {
+            "authenticated_as": "test-bot",
+            "permissions": ["eval:write"],
+            "min_worker_version": "0.1.0",
+            "pending": 0,
+            "total_open": 10,
+            "total_evaluated": 10,
+            "evaluated_today": 0,
+        }
+
+        mock_projects_resp = MagicMock()
+        mock_projects_resp.status_code = 200
+        mock_projects_resp.json.return_value = {"projects": {}}
+
+        mock_models_resp = MagicMock()
+        mock_models_resp.status_code = 200
+        mock_models_resp.headers = {"content-type": "application/json"}
+        mock_models_resp.json.return_value = {
+            "data": [{"id": "qwen/qwen3.8-27b"}, {"id": "llama3.2:latest"}]
+        }
+
+        async def _mock_get(url, **kwargs):
+            if "status" in url:
+                return mock_status_resp
+            if "models" in url:
+                return mock_models_resp
+            return mock_projects_resp
+
+        mock_client = AsyncMock()
+        mock_client.get = AsyncMock(side_effect=_mock_get)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=None)
+
+        monkeypatch.setattr(
+            "scripts.llm.cli.httpx.AsyncClient", lambda **kw: mock_client
+        )
+
+        runner = CliRunner()
+        result = runner.invoke(cli, ["status"])
+        assert result.exit_code == 0
+        assert "Local/Custom (http://localhost:11434/v1)" in result.output
+        assert "LLM Endpoint:" in result.output
+        assert "model 'qwen/qwen3.8-27b' available" in result.output
+        assert "All core checks passed" in result.output
+
+    def test_status_local_llm_model_warning(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("CRAFT_EVAL_TOKEN", "test-token")
+        monkeypatch.setenv("CRAFT_DASHBOARD_URL", "http://testserver")
+        monkeypatch.setenv("LLM_BASE_URL", "http://localhost:11434/v1")
+        monkeypatch.setenv("LLM_MODEL", "missing-model")
+
+        mock_status_resp = MagicMock()
+        mock_status_resp.status_code = 200
+        mock_status_resp.json.return_value = {
+            "authenticated_as": "test-bot",
+            "permissions": ["eval:write"],
+            "min_worker_version": "0.1.0",
+        }
+        mock_projects_resp = MagicMock(status_code=200)
+        mock_projects_resp.json.return_value = {"projects": {}}
+
+        mock_models_resp = MagicMock()
+        mock_models_resp.status_code = 200
+        mock_models_resp.headers = {"content-type": "application/json"}
+        mock_models_resp.json.return_value = {"data": [{"id": "llama3"}]}
+
+        async def _mock_get(url, **kwargs):
+            if "status" in url:
+                return mock_status_resp
+            if "models" in url:
+                return mock_models_resp
+            return mock_projects_resp
+
+        mock_client = AsyncMock()
+        mock_client.get = AsyncMock(side_effect=_mock_get)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=None)
+
+        monkeypatch.setattr(
+            "scripts.llm.cli.httpx.AsyncClient", lambda **kw: mock_client
+        )
+
+        runner = CliRunner()
+        result = runner.invoke(cli, ["status"])
+        assert result.exit_code == 0
+        assert "LLM Endpoint:" in result.output
+        assert "model 'missing-model' not found" in result.output
+        assert "All core checks passed" in result.output
+
+    def test_status_local_llm_connection_failed(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("CRAFT_EVAL_TOKEN", "test-token")
+        monkeypatch.setenv("CRAFT_DASHBOARD_URL", "http://testserver")
+        monkeypatch.setenv("LLM_BASE_URL", "http://localhost:11434/v1")
+
+        mock_status_resp = MagicMock()
+        mock_status_resp.status_code = 200
+        mock_status_resp.json.return_value = {
+            "authenticated_as": "test-bot",
+            "permissions": ["eval:write"],
+            "min_worker_version": "0.1.0",
+        }
+
+        async def _mock_get(url, **kwargs):
+            if "status" in url:
+                return mock_status_resp
+            if "models" in url:
+                raise httpx.ConnectError("Connection refused")
+            return MagicMock(status_code=200, json=lambda: {"projects": {}})
+
+        mock_client = AsyncMock()
+        mock_client.get = AsyncMock(side_effect=_mock_get)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=None)
+
+        monkeypatch.setattr(
+            "scripts.llm.cli.httpx.AsyncClient", lambda **kw: mock_client
+        )
+
+        runner = CliRunner()
+        result = runner.invoke(cli, ["status"])
+        assert result.exit_code != 0
+        assert "LLM Endpoint:" in result.output
+        assert (
+            "[FAILED] Could not connect to http://localhost:11434/v1" in result.output
+        )
+        assert "All core checks passed" not in result.output
+
+    def test_status_local_llm_unauthorized_401(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("CRAFT_EVAL_TOKEN", "test-token")
+        monkeypatch.setenv("CRAFT_DASHBOARD_URL", "http://testserver")
+        monkeypatch.setenv("LLM_BASE_URL", "http://localhost:11434/v1")
+
+        mock_status_resp = MagicMock(status_code=200)
+        mock_status_resp.json.return_value = {
+            "authenticated_as": "test-bot",
+            "permissions": ["eval:write"],
+            "min_worker_version": "0.1.0",
+        }
+        mock_models_resp = MagicMock(status_code=401)
+
+        async def _mock_get(url, **kwargs):
+            if "status" in url:
+                return mock_status_resp
+            if "models" in url:
+                return mock_models_resp
+            return MagicMock(status_code=200, json=lambda: {"projects": {}})
+
+        mock_client = AsyncMock()
+        mock_client.get = AsyncMock(side_effect=_mock_get)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=None)
+
+        monkeypatch.setattr(
+            "scripts.llm.cli.httpx.AsyncClient", lambda **kw: mock_client
+        )
+
+        runner = CliRunner()
+        result = runner.invoke(cli, ["status"])
+        assert result.exit_code != 0
+        assert "LLM Endpoint:" in result.output
+        assert "UNAUTHORIZED" in result.output
+
+    def test_status_local_llm_missing_ca_cert(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path
+    ) -> None:
+        monkeypatch.setenv("CRAFT_EVAL_TOKEN", "test-token")
+        monkeypatch.setenv("CRAFT_DASHBOARD_URL", "http://testserver")
+        monkeypatch.setenv("LLM_BASE_URL", "https://localhost:11434/v1")
+        nonexistent = tmp_path / "nonexistent.pem"
+        monkeypatch.setenv("LLM_CA_CERT", str(nonexistent))
+
+        mock_status_resp = MagicMock(status_code=200)
+        mock_status_resp.json.return_value = {
+            "authenticated_as": "test-bot",
+            "permissions": ["eval:write"],
+            "min_worker_version": "0.1.0",
+        }
+
+        mock_client = AsyncMock()
+        mock_client.get = AsyncMock(return_value=mock_status_resp)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=None)
+
+        monkeypatch.setattr(
+            "scripts.llm.cli.httpx.AsyncClient", lambda **kw: mock_client
+        )
+
+        runner = CliRunner()
+        result = runner.invoke(cli, ["status"])
+        assert result.exit_code != 0
+        assert "LLM CA Cert:" in result.output
+        assert "not found" in result.output
+
+    def test_status_local_llm_via_cli_flag(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("CRAFT_EVAL_TOKEN", "test-token")
+        monkeypatch.setenv("CRAFT_DASHBOARD_URL", "http://testserver")
+        monkeypatch.delenv("LLM_BASE_URL", raising=False)
+
+        mock_status_resp = MagicMock(status_code=200)
+        mock_status_resp.json.return_value = {
+            "authenticated_as": "test-bot",
+            "permissions": ["eval:write"],
+            "min_worker_version": "0.1.0",
+        }
+        mock_models_resp = MagicMock(status_code=200)
+        mock_models_resp.headers = {"content-type": "application/json"}
+        mock_models_resp.json.return_value = {"data": [{"id": "qwen2.5"}]}
+
+        async def _mock_get(url, **kwargs):
+            if "status" in url:
+                return mock_status_resp
+            if "models" in url:
+                return mock_models_resp
+            return MagicMock(status_code=200, json=lambda: {"projects": {}})
+
+        mock_client = AsyncMock()
+        mock_client.get = AsyncMock(side_effect=_mock_get)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=None)
+
+        monkeypatch.setattr(
+            "scripts.llm.cli.httpx.AsyncClient", lambda **kw: mock_client
+        )
+
+        runner = CliRunner()
+        result = runner.invoke(
+            cli,
+            [
+                "status",
+                "--llm-url",
+                "http://192.168.1.100:11434/v1",
+                "--llm-model",
+                "qwen2.5",
+            ],
+        )
+        assert result.exit_code == 0
+        assert "http://192.168.1.100:11434/v1" in result.output
+        assert "model 'qwen2.5' available" in result.output
+
+
+class TestModelMatches:
+    """Unit tests for _model_matches helper."""
+
+    def test_exact_match(self) -> None:
+        assert _model_matches("qwen2.5", "qwen2.5") is True
+
+    def test_tag_match(self) -> None:
+        assert _model_matches("qwen2.5", "qwen2.5:latest") is True
+        assert _model_matches("qwen2.5:latest", "qwen2.5") is True
+
+    def test_org_prefix_match(self) -> None:
+        assert _model_matches("qwen/qwen3.8-27b", "qwen3.8-27b") is True
+        assert _model_matches("qwen3.8-27b", "qwen/qwen3.8-27b") is True
+
+    def test_non_match(self) -> None:
+        assert _model_matches("llama3", "qwen2.5") is False
 
 
 class TestEvaluateCliCommand:

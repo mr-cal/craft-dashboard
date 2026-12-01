@@ -221,12 +221,177 @@ async def _clear_main(
         ) from exc
 
 
+_MAX_VERBOSE_MODELS = 10
+
+
+def _model_matches(configured: str, candidate: str) -> bool:
+    """Check if a configured model identifier matches an available candidate model."""
+    if configured == candidate:
+        return True
+    if candidate.startswith(f"{configured}:") or configured.startswith(f"{candidate}:"):
+        return True
+    conf_base = configured.rsplit("/", 1)[-1]
+    cand_base = candidate.rsplit("/", 1)[-1]
+    if conf_base == cand_base:
+        return True
+    return bool(
+        cand_base.startswith(f"{conf_base}:") or conf_base.startswith(f"{cand_base}:")
+    )
+
+
+async def _check_llm_endpoint(
+    *,
+    base_url: str,
+    api_key: str = "",
+    ca_cert: str = "",
+    model: str = "",
+    verbose: bool = False,
+) -> None:
+    """Check connectivity to the local/custom LLM endpoint and verify model availability."""
+    verify: bool | str = True
+    if ca_cert:
+        expanded_ca = pathlib.Path(ca_cert).expanduser()  # noqa: ASYNC240
+        if not expanded_ca.is_file():
+            click.secho(
+                f"  LLM CA Cert:    [ERROR] CA certificate file not found: '{ca_cert}' (resolved to '{expanded_ca}'). "
+                "Check LLM_CA_CERT configuration.",
+                fg="red",
+            )
+            sys.exit(1)
+        verify = str(expanded_ca)
+
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+
+    normalized_url = base_url.rstrip("/")
+    models_url = f"{normalized_url}/models"
+    started_at = time.monotonic()
+    try:
+        async with httpx.AsyncClient(verify=verify, timeout=10.0) as client:
+            resp = await client.get(models_url, headers=headers)
+            # If 404 and URL doesn't end with /v1, try /v1/models
+            if (
+                resp.status_code == httpx.codes.NOT_FOUND
+                and not normalized_url.endswith("/v1")
+            ):
+                fallback_url = f"{normalized_url}/v1/models"
+                with contextlib.suppress(httpx.HTTPError, OSError):
+                    fallback_resp = await client.get(fallback_url, headers=headers)
+                    if fallback_resp.status_code == HTTP_OK:
+                        resp = fallback_resp
+            elapsed_ms = (time.monotonic() - started_at) * 1000
+
+            if resp.status_code == HTTP_OK:
+                models_data = (
+                    resp.json()
+                    if resp.headers.get("content-type", "").startswith(
+                        "application/json"
+                    )
+                    else {}
+                )
+                models_list = (
+                    models_data.get("data") if isinstance(models_data, dict) else []
+                )
+                if not models_list and isinstance(models_data, dict):
+                    models_list = models_data.get("models", [])
+                model_ids: list[str] = []
+                if isinstance(models_list, list):
+                    for m in models_list:
+                        if isinstance(m, dict):
+                            mid = m.get("id") or m.get("name") or m.get("model")
+                            if mid:
+                                model_ids.append(str(mid))
+                        elif isinstance(m, str):
+                            model_ids.append(m)
+
+                if model:
+                    model_match = any(_model_matches(model, m) for m in model_ids)
+                    if model_match:
+                        click.secho(
+                            f"  LLM Endpoint:   [OK] Connected ({elapsed_ms:.0f}ms) — model '{model}' available",
+                            fg="green",
+                        )
+                    elif model_ids:
+                        click.secho(
+                            f"  LLM Endpoint:   [WARN] Connected ({elapsed_ms:.0f}ms) — model '{model}' not found in reported models",
+                            fg="yellow",
+                        )
+                    else:
+                        click.secho(
+                            f"  LLM Endpoint:   [OK] Connected ({elapsed_ms:.0f}ms)",
+                            fg="green",
+                        )
+                elif model_ids:
+                    click.secho(
+                        f"  LLM Endpoint:   [OK] Connected ({elapsed_ms:.0f}ms) — {len(model_ids)} model(s) available",
+                        fg="green",
+                    )
+                else:
+                    click.secho(
+                        f"  LLM Endpoint:   [OK] Connected ({elapsed_ms:.0f}ms)",
+                        fg="green",
+                    )
+
+                if verbose and model_ids:
+                    extra = (
+                        f" (...and {len(model_ids) - _MAX_VERBOSE_MODELS} more)"
+                        if len(model_ids) > _MAX_VERBOSE_MODELS
+                        else ""
+                    )
+                    click.echo(
+                        f"                  Available models: {', '.join(model_ids[:_MAX_VERBOSE_MODELS])}{extra}"
+                    )
+            elif resp.status_code == HTTP_UNAUTHORIZED:
+                click.secho(
+                    f"  LLM Endpoint:   [UNAUTHORIZED] HTTP 401: Invalid or missing API key for {normalized_url}",
+                    fg="red",
+                    bold=True,
+                )
+                sys.exit(1)
+            elif resp.status_code == HTTP_FORBIDDEN:
+                click.secho(
+                    f"  LLM Endpoint:   [FORBIDDEN] HTTP 403: Access forbidden for {normalized_url}",
+                    fg="red",
+                    bold=True,
+                )
+                sys.exit(1)
+            else:
+                click.secho(
+                    f"  LLM Endpoint:   [ERROR] HTTP {resp.status_code}: {resp.text[:200]}",
+                    fg="red",
+                )
+                sys.exit(1)
+    except httpx.ConnectError as exc:
+        click.secho(
+            f"  LLM Endpoint:   [FAILED] Could not connect to {normalized_url}: {exc}",
+            fg="red",
+        )
+        sys.exit(1)
+    except httpx.TimeoutException as exc:
+        click.secho(
+            f"  LLM Endpoint:   [TIMEOUT] Timed out connecting to {normalized_url}: {exc}",
+            fg="red",
+        )
+        sys.exit(1)
+    except (httpx.HTTPError, OSError) as exc:
+        click.secho(
+            f"  LLM Endpoint:   [ERROR] {exc}",
+            fg="red",
+        )
+        sys.exit(1)
+
+
 async def _status_main(
     *,
     server: str,
     token: str,
     server_ca_cert: str,
     env_file: str | None,
+    llm_url: str = "",
+    llm_api_key: str = "",
+    llm_ca_cert: str = "",
+    llm_model: str = "",
     verbose: bool,
 ) -> None:
     """Run diagnostics on dashboard server, token auth, and worker compatibility."""
@@ -352,21 +517,56 @@ async def _status_main(
 
         # Check local / configured LLM endpoint
         copilot_model = os.environ.get("COPILOT_ACP_MODEL", "")
-        llm_base_url = os.environ.get("LLM_BASE_URL", "")
-        if copilot_model:
+        resolved_llm_url = (
+            llm_url
+            or os.environ.get("LLM_BASE_URL", "")
+            or os.environ.get("LOCAL_LLM_URL", "")
+        )
+        if (
+            not resolved_llm_url
+            and os.environ.get("LLM_BACKEND", "").lower() == "local"
+        ):
+            resolved_llm_url = "http://localhost:11434/v1"
+
+        if copilot_model and not llm_url:
             click.secho(
                 f"  LLM Backend:    [OK] Copilot ACP (model: {copilot_model})",
                 fg="green",
             )
-        elif llm_base_url:
+        elif resolved_llm_url:
             backend_type = (
                 "OpenRouter"
-                if "openrouter.ai" in llm_base_url.lower()
+                if "openrouter.ai" in resolved_llm_url.lower()
                 else "Local/Custom"
             )
-            click.secho(
-                f"  LLM Backend:    [CONFIGURED] {backend_type} ({llm_base_url})",
-                fg="green",
+            click.echo(f"  LLM Backend:    {backend_type} ({resolved_llm_url})")
+            resolved_api_key = (
+                llm_api_key
+                or os.environ.get("LLM_API_KEY", "")
+                or os.environ.get("LOCAL_LLM_API_KEY", "")
+                or (
+                    os.environ.get("OPENROUTER_API_KEY", "")
+                    if backend_type == "OpenRouter"
+                    else ""
+                )
+            )
+            resolved_ca_cert = (
+                llm_ca_cert
+                or os.environ.get("LLM_CA_CERT", "")
+                or os.environ.get("LOCAL_LLM_CA_CERT", "")
+            )
+            resolved_model = (
+                llm_model
+                or os.environ.get("LLM_MODEL", "")
+                or os.environ.get("LLM_MODEL_SCORING", "")
+                or os.environ.get("LOCAL_LLM_MODEL", "")
+            )
+            await _check_llm_endpoint(
+                base_url=resolved_llm_url,
+                api_key=resolved_api_key,
+                ca_cert=resolved_ca_cert,
+                model=resolved_model,
+                verbose=verbose,
             )
         else:
             click.secho(
@@ -507,6 +707,26 @@ cli.add_command(_clear_alias, name="clear-evaluations")
     help="Explicit path to environment file to load variables from.",
 )
 @click.option(
+    "--llm-url",
+    default="",
+    help="LLM endpoint URL to check (or LLM_BASE_URL / LOCAL_LLM_URL).",
+)
+@click.option(
+    "--llm-api-key",
+    default="",
+    help="Optional API key for LLM endpoint (or LLM_API_KEY).",
+)
+@click.option(
+    "--llm-ca-cert",
+    default="",
+    help="Path to custom CA certificate for LLM endpoint (or LLM_CA_CERT).",
+)
+@click.option(
+    "--llm-model",
+    default="",
+    help="Model name to verify on LLM endpoint (or LLM_MODEL).",
+)
+@click.option(
     "--verbose",
     is_flag=True,
     default=False,
@@ -517,6 +737,10 @@ def status_cmd(
     token: str,
     server_ca_cert: str,
     env_file: str | None,
+    llm_url: str,
+    llm_api_key: str,
+    llm_ca_cert: str,
+    llm_model: str,
     verbose: bool,
 ) -> None:
     """Check connectivity, token authentication, worker compatibility, and queue status."""
@@ -526,6 +750,10 @@ def status_cmd(
             token=token,
             server_ca_cert=server_ca_cert,
             env_file=env_file,
+            llm_url=llm_url,
+            llm_api_key=llm_api_key,
+            llm_ca_cert=llm_ca_cert,
+            llm_model=llm_model,
             verbose=verbose,
         )
     )
