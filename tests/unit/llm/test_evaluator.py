@@ -1,12 +1,16 @@
 """Tests for the issue evaluator."""
 
+import contextlib
 import json
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 import pytest
 from craft_dashboard.llm.client import LLMResponse
 from craft_dashboard.llm.evaluator import (
+    SYNTHESIS_FORCE_MESSAGE,
+    SYNTHESIS_NUDGE_MESSAGE,
     EvaluationDiscarded,
     EvaluationStepEvent,
     IssueEvaluator,
@@ -17,6 +21,7 @@ from craft_dashboard.llm.evaluator import (
     humanize_tool_call,
 )
 from craft_dashboard.llm.tool_dispatch import ToolContext
+from craft_dashboard.llm.tools import TOOL_SCHEMAS
 
 TEST_EVAL_API_TOKEN = "test-token"
 
@@ -462,9 +467,23 @@ class TestIssueEvaluatorToolLoop:
             )
 
         assert mock_client.complete.call_count == 21
-        assert mock_client.complete.call_args_list[-1].kwargs["tool_choice"] == "none"
-        final_messages = mock_client.complete.call_args_list[-1].kwargs["messages"]
-        assert "Tool limit reached" in final_messages[-1]["content"]
+        final_call = mock_client.complete.call_args_list[-1]
+        assert final_call.kwargs["tool_choice"] == "none"
+        # Tool schemas stay in the synthesis request: the chat template
+        # renders them into the prompt prefix, so dropping them would
+        # invalidate the server's prompt cache and force a full re-prefill.
+        assert final_call.kwargs["tools"] == TOOL_SCHEMAS
+        final_messages = final_call.kwargs["messages"]
+        # The nudge warns the model during its last round instead of a
+        # surprise "tool limit reached" message after the caps.
+        assert any(
+            SYNTHESIS_NUDGE_MESSAGE in (message.get("content") or "")
+            for message in final_messages
+        )
+        assert not any(
+            SYNTHESIS_FORCE_MESSAGE in (message.get("content") or "")
+            for message in final_messages
+        )
         assert result["scores"]["impact"] == 50
         assert result["transcript"]["rounds_used"] == 20
         assert len(result["transcript"]["rounds"]) == 20
@@ -788,6 +807,330 @@ class TestIssueEvaluatorToolLoop:
                     project="craft-parts",
                     tool_ctx=_tool_ctx(),
                 )
+
+
+def _final_json_response(**overrides):
+    payload = {
+        "summary": "An open issue summary that is long enough to pass.",
+        "scores": {
+            "actionability": 70,
+            "complexity": 10,
+            "impact": 70,
+            "confidence": 80,
+        },
+        "suggested_action": "needs_triage",
+        "suggested_action_reason": "reason",
+    }
+    payload.update(overrides)
+    return LLMResponse(
+        content=json.dumps(payload),
+        prompt_tokens=15,
+        completion_tokens=15,
+        total_tokens=30,
+        model="scoring-model",
+    )
+
+
+def _tool_call_response(name="repo_layout", arguments='{"project": "craft-parts"}'):
+    return LLMResponse(
+        content="",
+        prompt_tokens=5,
+        completion_tokens=5,
+        total_tokens=10,
+        model="scoring-model",
+        tool_calls=[
+            {
+                "id": "call_1",
+                "type": "function",
+                "function": {"name": name, "arguments": arguments},
+            }
+        ],
+    )
+
+
+def _baseline_patches(dispatch=None):
+    """Patch the tool layer; pass ``dispatch`` to inspect/limit tool calls."""
+    return (
+        patch(
+            "craft_dashboard.llm.evaluator.dispatch_tool_call",
+            new=dispatch or AsyncMock(return_value="dir1\t3 files"),
+        ),
+        patch(
+            "craft_dashboard.llm.baseline.reader.repo_layout",
+            new=AsyncMock(return_value={}),
+        ),
+        patch(
+            "craft_dashboard.llm.baseline.reader.grep_repo",
+            new=AsyncMock(return_value=[]),
+        ),
+        patch(
+            "craft_dashboard.llm.baseline._dispatch_http_tool",
+            new=AsyncMock(return_value='{"results": []}'),
+        ),
+    )
+
+
+async def _evaluate_open_tool_loop(evaluator: IssueEvaluator, patches=()) -> dict:
+    with contextlib.ExitStack() as stack:
+        for patcher in patches:
+            stack.enter_context(patcher)
+        return await evaluator.evaluate(
+            title="t",
+            body="b",
+            issue_type="issue",
+            state="open",
+            labels=[],
+            age_days=1,
+            last_activity_days=1,
+            author="a",
+            is_maintainer=False,
+            comment_count=0,
+            project="craft-parts",
+            tool_ctx=_tool_ctx(),
+        )
+
+
+class TestSynthesisNudge:
+    """The final-round nudge lets the model synthesize in-loop."""
+
+    @pytest.mark.asyncio
+    async def test_nudge_precedes_final_round_and_model_complies_in_loop(self) -> None:
+        """A compliant model returns the JSON on the nudged round: no forced call."""
+        loop_response = _tool_call_response()
+        mock_client = AsyncMock()
+        mock_client.complete.side_effect = [loop_response] * 19 + [
+            _final_json_response()
+        ]
+        evaluator = IssueEvaluator(
+            client=mock_client,
+            model_summary="summary-model",
+            model_scoring="scoring-model",
+        )
+
+        result = await _evaluate_open_tool_loop(evaluator, _baseline_patches())
+
+        # 19 tool rounds + 1 in-loop synthesis round; no extra forced call.
+        assert mock_client.complete.call_count == 20
+        last_call = mock_client.complete.call_args_list[-1]
+        assert last_call.kwargs["tool_choice"] == "auto"
+        nudged_messages = last_call.kwargs["messages"]
+        assert any(
+            SYNTHESIS_NUDGE_MESSAGE in (message.get("content") or "")
+            for message in nudged_messages
+        )
+        assert result["scores"]["impact"] == 70
+        assert result["transcript"]["rounds_used"] == 19
+
+    @pytest.mark.asyncio
+    async def test_nudge_fires_when_token_budget_nearly_spent(self) -> None:
+        """The soft token threshold warns the model before the hard cap."""
+        heavy_round = LLMResponse(
+            content="",
+            prompt_tokens=55_000,
+            completion_tokens=5,
+            total_tokens=55_005,
+            model="scoring-model",
+            tool_calls=[
+                {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {
+                        "name": "repo_layout",
+                        "arguments": '{"project": "craft-parts"}',
+                    },
+                }
+            ],
+        )
+        effects = iter([heavy_round] * 3 + [_final_json_response()])
+        # The evaluator appends to one shared messages list across all calls,
+        # so snapshot the request state at call time.
+        seen_messages: list[list[dict]] = []
+        mock_client = AsyncMock()
+
+        async def _record(**kwargs):
+            seen_messages.append(list(kwargs["messages"]))
+            return next(effects)
+
+        mock_client.complete.side_effect = _record
+        evaluator = IssueEvaluator(
+            client=mock_client,
+            model_summary="summary-model",
+            model_scoring="scoring-model",
+        )
+
+        await _evaluate_open_tool_loop(evaluator, _baseline_patches())
+
+        # Round 1: 0 tokens used, no nudge. Round 2: 55k < 90% of 120k, no
+        # nudge. Round 3: 110k >= 108k -> nudge appended just before the call.
+        # The token cap then breaks the loop and the forced call goes out
+        # without a duplicate force message.
+        assert len(seen_messages) == 4
+        assert not any(
+            SYNTHESIS_NUDGE_MESSAGE in (message.get("content") or "")
+            for messages in seen_messages[:2]
+            for message in messages
+        )
+        assert any(
+            SYNTHESIS_NUDGE_MESSAGE in (message.get("content") or "")
+            for message in seen_messages[2]
+        )
+        forced_call = mock_client.complete.call_args_list[-1]
+        assert forced_call.kwargs["tool_choice"] == "none"
+        assert not any(
+            SYNTHESIS_FORCE_MESSAGE in (message.get("content") or "")
+            for message in forced_call.kwargs["messages"]
+        )
+
+    @pytest.mark.asyncio
+    async def test_forced_call_appends_force_message_when_no_nudge_sent(self) -> None:
+        """A loop that jumps past both thresholds in one round still warns."""
+        huge_round = LLMResponse(
+            content="",
+            prompt_tokens=129_995,
+            completion_tokens=5,
+            total_tokens=130_000,
+            model="scoring-model",
+            tool_calls=[
+                {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {
+                        "name": "repo_layout",
+                        "arguments": '{"project": "craft-parts"}',
+                    },
+                }
+            ],
+        )
+        mock_client = AsyncMock()
+        mock_client.complete.side_effect = [huge_round, _final_json_response()]
+        evaluator = IssueEvaluator(
+            client=mock_client,
+            model_summary="summary-model",
+            model_scoring="scoring-model",
+        )
+
+        await _evaluate_open_tool_loop(evaluator, _baseline_patches())
+
+        calls = mock_client.complete.call_args_list
+        assert len(calls) == 2
+        forced_messages = calls[-1].kwargs["messages"]
+        assert forced_messages[-1]["content"] == SYNTHESIS_FORCE_MESSAGE
+
+
+class TestDuplicateToolCallDedup:
+    """Repeated identical tool calls get a pointer instead of a re-run."""
+
+    @pytest.mark.asyncio
+    async def test_duplicate_call_skips_dispatch_and_points_at_earlier_result(
+        self,
+    ) -> None:
+        dispatch = AsyncMock(return_value="dir1\t3 files")
+        first = _tool_call_response()
+        repeat = _tool_call_response()
+        final = _final_json_response()
+        mock_client = AsyncMock()
+        mock_client.complete.side_effect = [first, repeat, final]
+        evaluator = IssueEvaluator(
+            client=mock_client,
+            model_summary="summary-model",
+            model_scoring="scoring-model",
+        )
+
+        result = await _evaluate_open_tool_loop(evaluator, _baseline_patches(dispatch))
+
+        # The identical round-2 call never reached the tool layer.
+        assert dispatch.call_count == 1
+        # The model still received a tool message for the duplicate call id.
+        second_call_messages = mock_client.complete.call_args_list[1].kwargs["messages"]
+        duplicate_messages = [
+            message for message in second_call_messages if message.get("role") == "tool"
+        ]
+        assert "Duplicate call: repo_layout" in duplicate_messages[-1]["content"]
+        assert "round 1" in duplicate_messages[-1]["content"]
+        # And the transcript records the dedupe honestly.
+        transcript_rounds = result["transcript"]["rounds"]
+        assert transcript_rounds[1]["deduplicated_of_round"] == 1
+        assert transcript_rounds[0]["tool"] == "repo_layout"
+
+    @pytest.mark.asyncio
+    async def test_distinct_arguments_are_not_deduplicated(self) -> None:
+        dispatch = AsyncMock(return_value="dir1\t3 files")
+        first = _tool_call_response(arguments='{"project": "craft-parts"}')
+        different = _tool_call_response(arguments='{"project": "snapcraft"}')
+        final = _final_json_response()
+        mock_client = AsyncMock()
+        mock_client.complete.side_effect = [first, different, final]
+        evaluator = IssueEvaluator(
+            client=mock_client,
+            model_summary="summary-model",
+            model_scoring="scoring-model",
+        )
+
+        await _evaluate_open_tool_loop(evaluator, _baseline_patches(dispatch))
+
+        assert dispatch.call_count == 2
+
+
+class TestForcedSynthesisCall:
+    """The post-loop synthesis request keeps the prompt prefix stable."""
+
+    @pytest.mark.asyncio
+    async def test_falls_back_to_tool_free_request_on_400(self) -> None:
+        """Older llama-server builds reject response_format with tools."""
+        loop_response = _tool_call_response()
+        bad_request = httpx.Request("POST", "http://localhost:8080/v1/chat/completions")
+        reject_with_tools = httpx.HTTPStatusError(
+            "400 Bad Request",
+            request=bad_request,
+            response=httpx.Response(400, request=bad_request),
+        )
+        mock_client = AsyncMock()
+        # The loop must exhaust its 20 rounds before the synthesis call, so
+        # the 400 lands on the forced request, not an in-loop round.
+        mock_client.complete.side_effect = [
+            loop_response,
+        ] * 20 + [
+            reject_with_tools,
+            _final_json_response(),
+        ]
+        evaluator = IssueEvaluator(
+            client=mock_client,
+            model_summary="summary-model",
+            model_scoring="scoring-model",
+        )
+
+        result = await _evaluate_open_tool_loop(evaluator, _baseline_patches())
+
+        calls = mock_client.complete.call_args_list
+        assert len(calls) == 22
+        assert calls[20].kwargs["tools"] == TOOL_SCHEMAS
+        assert calls[20].kwargs["tool_choice"] == "none"
+        assert "tools" not in calls[21].kwargs
+        assert calls[21].kwargs["tool_choice"] == "none"
+        assert result["scores"]["impact"] == 70
+
+    @pytest.mark.asyncio
+    async def test_reraises_non_400_status(self) -> None:
+        """Only HTTP 400 triggers the tool-free fallback."""
+        loop_response = _tool_call_response()
+        bad_request = httpx.Request("POST", "http://localhost:8080/v1/chat/completions")
+        unprocessable = httpx.HTTPStatusError(
+            "422 Unprocessable Entity",
+            request=bad_request,
+            response=httpx.Response(422, request=bad_request),
+        )
+        mock_client = AsyncMock()
+        mock_client.complete.side_effect = [loop_response] * 20 + [unprocessable]
+        evaluator = IssueEvaluator(
+            client=mock_client,
+            model_summary="summary-model",
+            model_scoring="scoring-model",
+        )
+
+        with pytest.raises(httpx.HTTPStatusError):
+            await _evaluate_open_tool_loop(evaluator, _baseline_patches())
+
+        assert mock_client.complete.call_count == 21
 
 
 class TestEvaluateIssue:

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
 import pathlib
 import re
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
@@ -502,6 +504,62 @@ class OpenRouterClient:
 
 LOCAL_LLM_BASE_URL = "http://localhost:11434/v1"
 
+#: Rough chars-per-token divisor for prefill-size estimation. Used only to
+#: scale timeouts, never for billing or budget accounting.
+_ESTIMATE_CHARS_PER_TOKEN = 4
+#: Conservative prefill throughput floor (tokens/s) used to scale the
+#: time-to-first-token deadline. The deployment benchmarks ~37 tok/s at 29k
+#: prompts on the Radeon 890M; 30 leaves headroom for context-size variance.
+_LOCAL_PREFILL_TPS_FLOOR = 30.0
+#: Base seconds added to the adaptive TTFT deadline for connection and
+#: server-side queueing slack.
+_TTFT_BASE_SECONDS = 20.0
+#: Small prompts still get at least this much TTFT slack.
+_MIN_TTFT_TIMEOUT = 60.0
+#: Default maximum silence between streamed chunks before the generation is
+#: declared stalled. llama-server continuous-batches, so mid-generation
+#: silence means the backend is wedged, not merely slow.
+_DEFAULT_IDLE_TIMEOUT = 90.0
+
+
+def _env_flag(name: str, *, default: bool) -> bool:
+    """Read a boolean env var, falling back to ``default`` when unset/blank."""
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() not in {"0", "false", "no", "off"}
+
+
+def _env_float(name: str, default: float) -> float:
+    """Read a float env var, falling back to ``default`` when unset/invalid."""
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return float(raw)
+    except ValueError:
+        return default
+
+
+def _estimate_prompt_tokens(payload: dict[str, Any]) -> int:
+    """Estimate the prompt token count of a chat payload (timeout scaling only).
+
+    Deliberately rough: message content, tool-call arguments, and the tool
+    schemas are all rendered into the prompt by the server's chat template,
+    so they all contribute to prefill time.
+    """
+    total = 0
+    for message in payload.get("messages") or []:
+        content = message.get("content")
+        if isinstance(content, str):
+            total += len(content)
+        for tool_call in message.get("tool_calls") or []:
+            function = tool_call.get("function") or {}
+            total += len(str(function.get("arguments") or ""))
+    if payload.get("tools"):
+        total += len(json.dumps(payload["tools"]))
+    return total // _ESTIMATE_CHARS_PER_TOKEN
+
 
 class LocalLLMClient:
     """HTTP client for a locally-hosted LLM (any OpenAI-compatible server).
@@ -526,7 +584,9 @@ class LocalLLMClient:
                      certificate. Required when base_url uses https:// with a
                      self-signed cert. Leave empty to use the system CA bundle.
             timeout: HTTP request timeout in seconds. Defaults to LOCAL_LLM_TIMEOUT
-                     env var or 600.0s.
+                     env var or 600.0s. Also caps the adaptive time-to-first-token
+                     deadline so a legitimate large prefill is never killed
+                     sooner than the legacy flat timeout would have allowed.
 
         """
         self.base_url = base_url
@@ -551,6 +611,12 @@ class LocalLLMClient:
             else:
                 timeout = 600.0
         self.timeout = timeout
+        # Stream completions by default: it separates a request queued behind
+        # another client (no bytes at all) from a stalled generation (bytes
+        # stop mid-flight), and lets each failure mode get its own deadline.
+        # Set LOCAL_LLM_STREAM=0 to force the legacy single-shot request.
+        self.stream = _env_flag("LOCAL_LLM_STREAM", default=True)
+        self.idle_timeout = _env_float("LOCAL_LLM_IDLE_TIMEOUT", _DEFAULT_IDLE_TIMEOUT)
         self._http: httpx.AsyncClient | None = None
         # Optional hook invoked as (attempt_number, max_attempts) before each
         # retry attempt of complete(); lets callers surface retry progress.
@@ -620,6 +686,26 @@ class LocalLLMClient:
         if tool_choice is not None:
             payload["tool_choice"] = tool_choice
 
+        if self.stream:
+            result = await self._complete_streaming(payload)
+        else:
+            result = await self._complete_once(payload)
+
+        logger.debug(
+            "Local LLM call: requested_model=%s, actual_model=%s, tokens=%d (prompt=%d, completion=%d), finish_reason=%s",
+            model,
+            result.model or model,
+            result.total_tokens,
+            result.prompt_tokens,
+            result.completion_tokens,
+            result.finish_reason,
+        )
+        if result.reasoning:
+            logger.debug("Thinking trace: %s", result.reasoning)
+        return result
+
+    async def _complete_once(self, payload: dict) -> LLMResponse:
+        """Send one non-streaming chat completion request."""
         headers: dict[str, str] = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
@@ -636,16 +722,211 @@ class LocalLLMClient:
         response.raise_for_status()
 
         data = response.json()
-        result = LLMResponse.from_api_response(data)
-        logger.debug(
-            "Local LLM call: requested_model=%s, actual_model=%s, tokens=%d (prompt=%d, completion=%d), finish_reason=%s",
-            model,
-            result.model or model,
-            result.total_tokens,
-            result.prompt_tokens,
-            result.completion_tokens,
-            result.finish_reason,
+        return LLMResponse.from_api_response(data)
+
+    def _ttft_timeout(self, est_prompt_tokens: int) -> float:
+        """Adaptive time-to-first-token deadline for one request.
+
+        Scales with the estimated prompt size (prefill is the dominant cost
+        before the first token) using a conservative throughput floor, so a
+        4k-token request is declared stalled after ~2.5 minutes instead of
+        hanging for the full legacy timeout, while a large prefill gets
+        proportionally more slack. The configured timeout caps the deadline,
+        matching the old flat behaviour as the upper bound.
+        """
+        adaptive = _TTFT_BASE_SECONDS + est_prompt_tokens / _LOCAL_PREFILL_TPS_FLOOR
+        return min(max(adaptive, _MIN_TTFT_TIMEOUT), self.timeout)
+
+    async def _complete_streaming(self, payload: dict) -> LLMResponse:
+        """Stream one chat completion with prefill/generation watchdogs."""
+        est_prompt_tokens = _estimate_prompt_tokens(payload)
+        ttft_timeout = self._ttft_timeout(est_prompt_tokens)
+        started = time.monotonic()
+        stream_payload = {
+            **payload,
+            "stream": True,
+            "stream_options": {"include_usage": True},
+        }
+        headers: dict[str, str] = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        # httpx read timeout is a backstop only: every streamed read is
+        # already bounded by the per-phase asyncio deadlines below.
+        request_timeout = httpx.Timeout(
+            connect=15.0,
+            read=max(self.idle_timeout, ttft_timeout),
+            write=60.0,
+            pool=15.0,
         )
-        if result.reasoning:
-            logger.debug("Thinking trace: %s", result.reasoning)
+        async with self.http.stream(
+            "POST",
+            f"{self.base_url}/chat/completions",
+            headers=headers,
+            json=stream_payload,
+            timeout=request_timeout,
+        ) as response:
+            if response.status_code >= 500:  # noqa: PLR2004
+                raise LLMUnavailableError(
+                    f"LLM server returned {response.status_code} — "
+                    "the backend may be down or overloaded"
+                )
+            response.raise_for_status()
+            result = await self._consume_stream(
+                response,
+                ttft_timeout=ttft_timeout,
+                est_prompt_tokens=est_prompt_tokens,
+                started=started,
+            )
+
+        if result.prompt_tokens == 0 and result.completion_tokens == 0:
+            # The server ignored stream_options.include_usage. Token counts
+            # feed the tool-loop budget and the stored eval record, so
+            # re-request non-streaming rather than report zeros. One
+            # bounded attempt; still no usage and the caller sees it.
+            logger.warning(
+                "Streaming response carried no usage; "
+                "re-requesting non-streaming for accurate token counts"
+            )
+            return await self._complete_once(payload)
         return result
+
+    async def _consume_stream(
+        self,
+        response: httpx.Response,
+        *,
+        ttft_timeout: float,
+        est_prompt_tokens: int,
+        started: float,
+    ) -> LLMResponse:
+        """Consume an OpenAI-style SSE stream into an LLMResponse.
+
+        Two watchdogs, both raising retriable ``LLMUnavailableError``:
+
+        - time-to-first-token: silence before the first chunk is prefill (or
+          queueing behind another client on a ``--parallel 1`` server), and
+          gets an adaptive deadline;
+        - idle generation: silence after the first chunk means the decode
+          loop is wedged, and gets a flat deadline.
+        """
+        content_parts: list[str] = []
+        reasoning_parts: list[str] = []
+        tool_calls_by_index: dict[int, dict[str, Any]] = {}
+        finish_reason: str | None = None
+        usage: dict[str, Any] | None = None
+        actual_model = ""
+        first_chunk_at: float | None = None
+        # Only *data* lines count as activity: SSE keep-alive comments must
+        # not stop the time-to-first-token clock during a long prefill.
+        seen_data = False
+        lines = response.aiter_lines()
+
+        while True:
+            chunk_deadline = ttft_timeout if not seen_data else self.idle_timeout
+            try:
+                async with asyncio.timeout(chunk_deadline):
+                    line = await lines.__anext__()
+            except StopAsyncIteration:
+                break
+            except TimeoutError:
+                if not seen_data:
+                    raise LLMUnavailableError(
+                        f"LLM server sent no first token within {ttft_timeout:.0f}s "
+                        f"(prompt ~{est_prompt_tokens} tokens, waited "
+                        f"{time.monotonic() - started:.0f}s) — the request may be "
+                        "queued behind another client or the backend is stalled"
+                    ) from None
+                raise LLMUnavailableError(
+                    f"LLM generation stalled: no tokens for {self.idle_timeout:.0f}s"
+                ) from None
+
+            if not line.startswith("data:"):
+                continue  # SSE comment/keep-alive line
+            if not seen_data:
+                seen_data = True
+                first_chunk_at = time.monotonic()
+            data_str = line[len("data:") :].strip()
+            if data_str == "[DONE]":
+                break
+            if not data_str:
+                continue
+            try:
+                chunk = json.loads(data_str)
+            except json.JSONDecodeError:
+                logger.debug("Skipping unparseable SSE chunk: %s", data_str[:120])
+                continue
+            if chunk.get("error"):
+                error = chunk["error"]
+                error_msg = (
+                    error.get("message", str(error))
+                    if isinstance(error, dict)
+                    else str(error)
+                )
+                raise LLMUnavailableError(f"LLM API returned error: {error_msg}")
+            if chunk.get("model"):
+                actual_model = chunk["model"]
+            if chunk.get("usage"):
+                usage = chunk["usage"]
+
+            choices = chunk.get("choices") or []
+            if not choices:
+                continue  # usage-only final chunk
+            choice = choices[0]
+            delta = choice.get("delta") or {}
+            delta_content = delta.get("content")
+            if delta_content:
+                content_parts.append(delta_content)
+            delta_reasoning = delta.get("reasoning")
+            if delta_reasoning:
+                reasoning_parts.append(delta_reasoning)
+            for delta_tool in delta.get("tool_calls") or []:
+                index = delta_tool.get("index", 0)
+                entry = tool_calls_by_index.setdefault(
+                    index,
+                    {
+                        "id": "",
+                        "type": "function",
+                        "function": {"name": "", "arguments": ""},
+                    },
+                )
+                if delta_tool.get("id"):
+                    entry["id"] = delta_tool["id"]
+                function = delta_tool.get("function") or {}
+                if function.get("name"):
+                    entry["function"]["name"] += function["name"]
+                if function.get("arguments"):
+                    entry["function"]["arguments"] += function["arguments"]
+            if choice.get("finish_reason"):
+                finish_reason = choice["finish_reason"]
+
+        if first_chunk_at is not None:
+            ttft = first_chunk_at - started
+            generated = len("".join(content_parts))
+            generation_span = max(time.monotonic() - first_chunk_at, 0.001)
+            logger.debug(
+                "Local LLM stream: ttft=%.1fs, generation=%.1f tok/s (approx), idle_timeout=%.0fs",
+                ttft,
+                generated / _ESTIMATE_CHARS_PER_TOKEN / generation_span,
+                self.idle_timeout,
+            )
+
+        tool_calls = [
+            tool_calls_by_index[index] for index in sorted(tool_calls_by_index)
+        ] or None
+        prompt_tokens = (usage or {}).get("prompt_tokens", 0)
+        completion_tokens = (usage or {}).get("completion_tokens", 0)
+        total_tokens = (usage or {}).get("total_tokens")
+        if total_tokens is None:
+            total_tokens = prompt_tokens + completion_tokens
+        completion_details = (usage or {}).get("completion_tokens_details") or {}
+        reasoning = "".join(reasoning_parts).strip() or None
+        return LLMResponse(
+            content="".join(content_parts),
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=total_tokens,
+            model=actual_model,
+            tool_calls=tool_calls,
+            reasoning=reasoning,
+            finish_reason=finish_reason,
+            reasoning_tokens=completion_details.get("reasoning_tokens"),
+        )

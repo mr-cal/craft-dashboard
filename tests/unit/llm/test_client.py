@@ -1,5 +1,8 @@
 """Tests for the OpenRouter client."""
 
+import asyncio
+import json
+from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, patch
 
 import httpx
@@ -483,3 +486,291 @@ class TestOpenRouterClientRetryLogging:
 
         assert result.content == "ok"
         assert "HTTP retry" in caplog.text
+
+
+def _sse_lines(chunks: list[dict]) -> list[str]:
+    lines = [f"data: {json.dumps(chunk)}" for chunk in chunks]
+    lines.append("data: [DONE]")
+    return lines
+
+
+class _FakeStreamingResponse:
+    """Minimal stand-in for an httpx streaming response."""
+
+    def __init__(
+        self,
+        lines: list[str] | None = None,
+        *,
+        status_code: int = 200,
+        hang_after_lines: bool = False,
+    ) -> None:
+        self.status_code = status_code
+        self._lines = lines or []
+        self._hang = hang_after_lines
+
+    def raise_for_status(self) -> None:
+        if self.status_code >= 400:
+            request = httpx.Request("POST", "http://x")
+            raise httpx.HTTPStatusError(
+                f"{self.status_code}",
+                request=request,
+                response=httpx.Response(self.status_code, request=request),
+            )
+
+    async def aiter_lines(self):
+        for line in self._lines:
+            yield line
+        if self._hang:
+            # Simulates a wedged backend: the stream never advances again.
+            await asyncio.Event().wait()
+            yield ""  # pragma: no cover
+
+
+@asynccontextmanager
+async def _fake_stream(response: _FakeStreamingResponse):
+    yield response
+
+
+def _patch_stream(response: _FakeStreamingResponse):
+    """Patch httpx.AsyncClient.stream, yielding a fresh context manager per
+    request (the tenacity retry layer calls it once per attempt)."""
+
+    def _factory(*_args: object, **_kwargs: object):
+        return _fake_stream(response)
+
+    return patch("httpx.AsyncClient.stream", side_effect=_factory)
+
+
+class TestLocalLLMClientStreaming:
+    """LocalLLMClient streams by default, with per-phase watchdogs."""
+
+    @pytest.mark.asyncio
+    async def test_complete_streams_by_default_and_parses_usage(self) -> None:
+        lines = [": keep-alive", ""]
+        lines += _sse_lines(
+            [
+                {
+                    "model": "inkling-2-mini-q8",
+                    "choices": [
+                        {
+                            "index": 0,
+                            "delta": {"role": "assistant", "content": "Hello "},
+                        }
+                    ],
+                },
+                {"choices": [{"index": 0, "delta": {"content": "world"}}]},
+                {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+                {
+                    "choices": [],
+                    "usage": {
+                        "prompt_tokens": 10,
+                        "completion_tokens": 5,
+                        "total_tokens": 15,
+                    },
+                },
+            ]
+        )
+        with _patch_stream(_FakeStreamingResponse(lines=lines)) as stream_call:
+            client = LocalLLMClient()
+            result = await client.complete(
+                model="inkling-2-mini-q8",
+                messages=[{"role": "user", "content": "hi"}],
+            )
+
+        assert result.content == "Hello world"
+        assert result.finish_reason == "stop"
+        assert result.prompt_tokens == 10
+        assert result.completion_tokens == 5
+        assert result.total_tokens == 15
+        assert result.model == "inkling-2-mini-q8"
+        payload = stream_call.call_args.kwargs["json"]
+        assert payload["stream"] is True
+        assert payload["stream_options"] == {"include_usage": True}
+
+    @pytest.mark.asyncio
+    async def test_complete_assembles_streamed_tool_calls(self) -> None:
+        lines = _sse_lines(
+            [
+                {"choices": [{"index": 0, "delta": {"role": "assistant"}}]},
+                {
+                    "choices": [
+                        {
+                            "index": 0,
+                            "delta": {
+                                "tool_calls": [
+                                    {
+                                        "index": 0,
+                                        "id": "call_1",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "grep_repo",
+                                            "arguments": "",
+                                        },
+                                    }
+                                ]
+                            },
+                        }
+                    ]
+                },
+                {
+                    "choices": [
+                        {
+                            "index": 0,
+                            "delta": {
+                                "tool_calls": [
+                                    {
+                                        "index": 0,
+                                        "function": {"arguments": '{"pattern": "foo"}'},
+                                    }
+                                ]
+                            },
+                        }
+                    ]
+                },
+                {"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]},
+                {
+                    "choices": [],
+                    "usage": {
+                        "prompt_tokens": 10,
+                        "completion_tokens": 5,
+                        "total_tokens": 15,
+                    },
+                },
+            ]
+        )
+        with _patch_stream(_FakeStreamingResponse(lines=lines)):
+            client = LocalLLMClient()
+            result = await client.complete(
+                model="inkling-2-mini-q8",
+                messages=[{"role": "user", "content": "hi"}],
+                tools=[{"type": "function", "function": {"name": "grep_repo"}}],
+            )
+
+        assert result.finish_reason == "tool_calls"
+        assert result.tool_calls == [
+            {
+                "id": "call_1",
+                "type": "function",
+                "function": {"name": "grep_repo", "arguments": '{"pattern": "foo"}'},
+            }
+        ]
+
+    @pytest.mark.asyncio
+    async def test_missing_usage_falls_back_to_non_streaming(self) -> None:
+        """Token counts feed the tool-loop budget, so a usage-less stream is re-requested."""
+        lines = _sse_lines(
+            [
+                {
+                    "choices": [
+                        {
+                            "index": 0,
+                            "delta": {"content": "hi"},
+                            "finish_reason": "stop",
+                        }
+                    ]
+                }
+            ]
+        )
+        post_response = httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "hi"}}],
+                "usage": {
+                    "prompt_tokens": 77,
+                    "completion_tokens": 6,
+                    "total_tokens": 83,
+                },
+            },
+            request=httpx.Request("POST", "http://x"),
+        )
+        with (
+            _patch_stream(_FakeStreamingResponse(lines=lines)) as stream_call,
+            patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post,
+        ):
+            mock_post.return_value = post_response
+            client = LocalLLMClient()
+            result = await client.complete(
+                model="m", messages=[{"role": "user", "content": "hi"}]
+            )
+
+        assert stream_call.call_count == 1
+        assert result.prompt_tokens == 77
+        assert result.completion_tokens == 6
+        assert result.total_tokens == 83
+
+    @pytest.mark.asyncio
+    async def test_ttft_stall_raises_unavailable(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Silence before the first token fails fast with a descriptive error."""
+        monkeypatch.setattr("asyncio.sleep", AsyncMock())
+        monkeypatch.setattr("craft_dashboard.llm.client._TTFT_BASE_SECONDS", 0.05)
+        monkeypatch.setattr("craft_dashboard.llm.client._MIN_TTFT_TIMEOUT", 0.01)
+        with _patch_stream(
+            _FakeStreamingResponse(lines=[], hang_after_lines=True)
+        ) as stream_call:
+            client = LocalLLMClient()
+            with pytest.raises(LLMUnavailableError, match="no first token"):
+                await client.complete(
+                    model="m", messages=[{"role": "user", "content": "hi"}]
+                )
+        # Retried up to the attempt cap before giving up.
+        assert stream_call.call_count == 3
+
+    @pytest.mark.asyncio
+    async def test_idle_stall_raises_unavailable(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Silence after the first token is a wedged generation, not slowness."""
+        monkeypatch.setattr("asyncio.sleep", AsyncMock())
+        monkeypatch.setenv("LOCAL_LLM_IDLE_TIMEOUT", "0.05")
+        # An unterminated stream: one chunk, then the backend wedges. (A
+        # well-formed "data: [DONE]" would end consumption cleanly instead of
+        # hanging, so this fixture must omit the terminator.)
+        lines = ['data: {"choices": [{"index": 0, "delta": {"content": "partial"}}]}']
+        with _patch_stream(_FakeStreamingResponse(lines=lines, hang_after_lines=True)):
+            client = LocalLLMClient()
+            with pytest.raises(LLMUnavailableError, match="generation stalled"):
+                await client.complete(
+                    model="m", messages=[{"role": "user", "content": "hi"}]
+                )
+
+    @pytest.mark.asyncio
+    async def test_stream_disabled_uses_plain_post(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """LOCAL_LLM_STREAM=0 restores the legacy single-shot request."""
+        monkeypatch.setenv("LOCAL_LLM_STREAM", "0")
+        post_response = httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "ok"}}],
+                "usage": {
+                    "prompt_tokens": 1,
+                    "completion_tokens": 1,
+                    "total_tokens": 2,
+                },
+            },
+            request=httpx.Request("POST", "http://x"),
+        )
+        with (
+            _patch_stream(_FakeStreamingResponse()) as stream_call,
+            patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post,
+        ):
+            mock_post.return_value = post_response
+            client = LocalLLMClient()
+            assert client.stream is False
+            result = await client.complete(
+                model="m", messages=[{"role": "user", "content": "hi"}]
+            )
+
+        assert stream_call.call_count == 0
+        assert result.content == "ok"
+
+    def test_ttft_timeout_scales_with_prompt_size(self) -> None:
+        """Small prompts fail fast; large prefills scale up to the cap."""
+        client = LocalLLMClient(timeout=600.0)
+
+        assert client._ttft_timeout(100) == 60.0
+        assert client._ttft_timeout(4_000) == pytest.approx(20 + 4_000 / 30)
+        assert client._ttft_timeout(30_000) == 600.0
