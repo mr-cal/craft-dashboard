@@ -881,3 +881,104 @@ class TestCollectBugsIssueActivity:
 
         activities = await self._run_with_existing(mocker, row)
         assert activities == []
+
+
+class TestCollectBugsCommitCadence:
+    """Regression tests for mid-run commits in collect_bugs()."""
+
+    def _make_mock_task(self) -> MagicMock:
+        """Create a minimal mock Launchpad bug task."""
+        mock_bug = MagicMock()
+        mock_bug.id = 123
+        mock_bug.title = "Test bug"
+        mock_bug.description = "Bug description"
+        mock_bug.tags = []
+        mock_bug.date_created = datetime(2024, 1, 1, tzinfo=UTC)
+        mock_bug.date_last_updated = datetime(2024, 1, 2, tzinfo=UTC)
+        mock_bug.web_link = "https://bugs.launchpad.net/bugs/123"
+
+        mock_task = MagicMock()
+        mock_task.bug = mock_bug
+        mock_task.status = "New"
+        mock_task.owner_link = None
+        mock_task.importance = "Low"
+        mock_task.date_closed = None
+        return mock_task
+
+    def _make_mock_lp(self, tasks: list) -> MagicMock:
+        """Create a mock Launchpad client returning the given tasks."""
+        mock_project = MagicMock()
+        mock_project.searchTasks.return_value = tasks
+
+        mock_lp = MagicMock()
+        mock_lp.projects.__getitem__.return_value = mock_project
+        return mock_lp
+
+    def _make_insert_patch(self):
+        """Return a fake insert function standing in for the postgres upsert."""
+
+        def fake_insert(table):
+            chain = MagicMock()
+            chain.on_conflict_do_update.return_value = MagicMock()
+            stmt = MagicMock()
+            stmt.values.return_value = chain
+            return stmt
+
+        return fake_insert
+
+    def _make_session(self) -> AsyncMock:
+        """Create a session mock behaving like a first-run collect_bugs pass."""
+        session = AsyncMock()
+        # No stored watermark: the run is a full fetch, like the first run.
+        session.scalar.return_value = None
+        # Every session.execute() — the existing-row lookup and the upsert —
+        # reports no prior row.
+        session.execute.return_value = MagicMock()
+        session.execute.return_value.one_or_none.return_value = None
+        return session
+
+    async def test_commits_periodically_not_once_at_the_end(self, mocker) -> None:
+        """A run longer than one batch commits between batches.
+
+        One transaction spanning the whole run held `issues` row locks while
+        each iteration performed slow Launchpad fetches, starving the web
+        app's connection pool behind it (2026-12-03 outage).
+        """
+        collector = LaunchpadCollector(projects=["snapcraft"])
+        mocker.patch.object(
+            collector,
+            "_get_launchpad",
+            return_value=self._make_mock_lp([self._make_mock_task() for _ in range(5)]),
+        )
+        mocker.patch(
+            "sqlalchemy.dialects.postgresql.insert",
+            side_effect=self._make_insert_patch(),
+        )
+        mocker.patch("craft_dashboard.collectors.launchpad._COMMIT_EVERY_N_BUGS", 2)
+        session = self._make_session()
+
+        count = await collector.collect_bugs("snapcraft", 1, session)
+
+        assert count == 5
+        # Batches of 2 upserts commit after the 2nd and the 4th; the final
+        # commit covers the 5th — 3 commits, not 1.
+        assert session.commit.call_count == 3
+
+    async def test_small_run_commits_once_at_the_end(self, mocker) -> None:
+        """A run shorter than one batch still gets its final commit."""
+        collector = LaunchpadCollector(projects=["snapcraft"])
+        mocker.patch.object(
+            collector,
+            "_get_launchpad",
+            return_value=self._make_mock_lp([self._make_mock_task()]),
+        )
+        mocker.patch(
+            "sqlalchemy.dialects.postgresql.insert",
+            side_effect=self._make_insert_patch(),
+        )
+        session = self._make_session()
+
+        count = await collector.collect_bugs("snapcraft", 1, session)
+
+        assert count == 1
+        assert session.commit.call_count == 1

@@ -92,6 +92,18 @@ class Settings(BaseSettings):
     db_pool_recycle: int = 300
     db_pool_timeout: int = 30
 
+    # Per-statement Postgres guards (milliseconds, as Postgres expects them;
+    # 0 disables). The web app's pool holds only db_pool_size + db_max_overflow
+    # connections, and a statement blocked on a row lock held by a long-running
+    # collector transaction waits forever at the default of 0 — a handful of
+    # blocked eval-worker claims once queued behind a 40-minute Launchpad
+    # collection transaction and 500'd every page (2026-12-03 outage). The
+    # 1-minute idle_in_transaction_session_timeout can't catch these: the
+    # blocked sessions are lock-waiters, not idle. Failing fast releases the
+    # pool connection; the eval worker simply re-polls.
+    db_statement_timeout_ms: int = 30_000
+    db_lock_timeout_ms: int = 5_000
+
     # How many days before re-fetching an issue from GitHub
     refresh_age_days: int = 7
 

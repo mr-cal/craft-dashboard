@@ -23,6 +23,17 @@ logger = logging.getLogger(__name__)
 #: `_fetch_issue_comments`.
 _MAX_COMMENTS = 50
 
+#: Commit the session after this many bug upserts. Every loop iteration
+#: performs several slow lazy Launchpad REST fetches (bug, messages, tags)
+#: inside the session's transaction, so committing only at the end held
+#: row locks on `issues` for the whole run — 40+ minutes on a large
+#: project — while the web app's 5-connection pool queued behind them and
+#: every page 500'd (2026-12-03 outage). Mid-run commits are safe: the
+#: upserts are idempotent, and the collection watermark is advanced by the
+#: driver only after the whole project succeeds, so a run that dies
+#: mid-loop still re-collects what it never committed.
+_COMMIT_EVERY_N_BUGS = 25
+
 #: Overlap subtracted from the stored watermark when computing
 #: `modified_since`. Launchpad's `date_last_updated` and our own clock can
 #: drift, and a bug modified during the seconds around a run boundary would
@@ -346,6 +357,12 @@ class LaunchpadCollector:
             )
             await session.execute(stmt)
             count += 1
+
+            if count % _COMMIT_EVERY_N_BUGS == 0:
+                # Release the row locks this batch holds before the next
+                # round of network fetches re-extends the transaction; see
+                # _COMMIT_EVERY_N_BUGS for why partial commits are safe.
+                await session.commit()
 
         await session.commit()
         logger.info(

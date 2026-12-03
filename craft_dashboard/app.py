@@ -78,6 +78,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         max_overflow=settings.db_max_overflow,
         pool_recycle=settings.db_pool_recycle,
         pool_timeout=settings.db_pool_timeout,
+        statement_timeout_ms=settings.db_statement_timeout_ms,
+        lock_timeout_ms=settings.db_lock_timeout_ms,
     )
     session_factory = get_session_factory(engine)
     set_session_factory(session_factory)

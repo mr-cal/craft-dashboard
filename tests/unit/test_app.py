@@ -140,6 +140,8 @@ class TestCreateApp:
             db_max_overflow=4,
             db_pool_recycle=120,
             db_pool_timeout=45,
+            db_statement_timeout_ms=25000,
+            db_lock_timeout_ms=4000,
             admin_token="",
             github_token="",
             eval_api_token="",
@@ -164,6 +166,8 @@ class TestCreateApp:
                     max_overflow=4,
                     pool_recycle=120,
                     pool_timeout=45,
+                    statement_timeout_ms=25000,
+                    lock_timeout_ms=4000,
                 )
 
     def test_json_formatter_formats_log_record(self) -> None:
