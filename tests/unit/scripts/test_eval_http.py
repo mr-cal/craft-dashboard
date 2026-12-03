@@ -8,7 +8,12 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
-from scripts.llm.eval_http import format_error_body, log_queue_status, post_submission
+from scripts.llm.eval_http import (
+    format_error_body,
+    log_queue_status,
+    post_submission,
+    release_claim,
+)
 from scripts.llm.worker_runtime import Runtime
 
 
@@ -88,6 +93,95 @@ class TestPostSubmission:
         assert response.status_code == 200
         assert mock_http.post.call_count == 2
         mock_sleep.assert_called_once_with(2)
+
+    @pytest.mark.asyncio
+    async def test_outlasts_a_seconds_long_network_blip(self) -> None:
+        """A finished evaluation survives a DNS blip longer than the old ~6s window."""
+        mock_http = AsyncMock()
+        blip = httpx.ConnectError("[Errno -3] Temporary failure in name resolution")
+        mock_http.post = AsyncMock(
+            side_effect=[blip] * 4
+            + [httpx.Response(200, request=httpx.Request("POST", "http://x"))]
+        )
+        runtime = cast(
+            Runtime,
+            SimpleNamespace(
+                http_client=mock_http,
+                headers={"Authorization": "Bearer test"},
+            ),
+        )
+
+        with patch("asyncio.sleep", new_callable=AsyncMock) as mock_sleep:
+            response = await post_submission(
+                runtime, issue_ref="snapcraft#1", submission={"issue_id": 1}
+            )
+
+        assert response is not None
+        assert response.status_code == 200
+        assert mock_http.post.call_count == 5
+        assert [call.args[0] for call in mock_sleep.await_args_list] == [2, 4, 8, 16]
+
+    @pytest.mark.asyncio
+    async def test_gives_up_after_thirty_seconds_of_network_errors(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        mock_http = AsyncMock()
+        mock_http.post = AsyncMock(
+            side_effect=httpx.ConnectError("Temporary failure in name resolution")
+        )
+        runtime = cast(
+            Runtime,
+            SimpleNamespace(
+                http_client=mock_http,
+                headers={"Authorization": "Bearer test"},
+            ),
+        )
+
+        with (
+            caplog.at_level("ERROR"),
+            patch("asyncio.sleep", new_callable=AsyncMock) as mock_sleep,
+        ):
+            response = await post_submission(
+                runtime, issue_ref="snapcraft#1", submission={"issue_id": 1}
+            )
+
+        assert response is None
+        assert mock_http.post.call_count == 5
+        assert [call.args[0] for call in mock_sleep.await_args_list] == [2, 4, 8, 16]
+        assert "failed to submit result after 5 attempts" in caplog.text
+
+
+class TestReleaseClaim:
+    """Tests for release_claim logging."""
+
+    @pytest.mark.asyncio
+    async def test_network_error_is_logged_as_one_clean_line(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A failed release is best-effort; the traceback adds nothing useful."""
+        mock_http = AsyncMock()
+        mock_http.post = AsyncMock(
+            side_effect=httpx.ConnectError("Temporary failure in name resolution")
+        )
+        runtime = cast(
+            Runtime,
+            SimpleNamespace(
+                http_client=mock_http,
+                headers={"Authorization": "Bearer test"},
+            ),
+        )
+
+        with caplog.at_level("WARNING"):
+            await release_claim(
+                runtime,
+                issue_id=1,
+                issue_ref="snapcraft#1",
+                reason="submit_network_error",
+            )
+
+        assert "snapcraft#1: failed to release claim" in caplog.text
+        assert "Temporary failure in name resolution" in caplog.text
+        assert all(record.exc_info is None for record in caplog.records)
 
 
 class TestLogQueueStatus:

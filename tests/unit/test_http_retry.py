@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import httpx
 from craft_dashboard.http_retry import (
+    doubling_backoff_schedule,
     is_retriable_http_error,
     make_before_sleep_log,
     make_wait_honoring_retry_after,
@@ -35,6 +36,19 @@ class TestIsRetriableHttpError:
 
     def test_retries_on_transport_error(self) -> None:
         assert is_retriable_http_error(httpx.ConnectTimeout("timeout")) is True
+
+
+class TestDoublingBackoffSchedule:
+    def test_fills_the_budget(self) -> None:
+        assert doubling_backoff_schedule(2, budget_seconds=30) == (2, 4, 8, 16)
+
+    def test_final_wait_may_overshoot_the_budget(self) -> None:
+        schedule = doubling_backoff_schedule(3, budget_seconds=10)
+        assert schedule == (3, 6, 12)
+        assert sum(schedule[:-1]) < 10 <= sum(schedule)
+
+    def test_budget_smaller_than_first_wait_yields_one_wait(self) -> None:
+        assert doubling_backoff_schedule(2, budget_seconds=1) == (2,)
 
 
 class TestRetryAfterSeconds:

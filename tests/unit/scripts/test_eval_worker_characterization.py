@@ -223,8 +223,8 @@ async def test_post_submission_retries_server_error_up_to_max_attempts(
 
     assert response is not None
     assert response.status_code == 500
-    assert runtime.http_client.post.await_count == 3
-    assert [call.args[0] for call in sleep.await_args_list] == [2, 4]
+    assert runtime.http_client.post.await_count == 5
+    assert [call.args[0] for call in sleep.await_args_list] == [2, 4, 8, 16]
 
 
 async def test_post_submission_does_not_retry_client_error(

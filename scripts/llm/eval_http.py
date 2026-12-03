@@ -11,6 +11,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 import httpx
+from craft_dashboard.http_retry import doubling_backoff_schedule
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -64,6 +65,12 @@ def format_error_body(response: httpx.Response) -> str:
     )
 
 
+# A completed evaluation has already been paid for by the time this runs, so
+# a transient outage must not throw it away: keep retrying for ~30s to
+# outlast a seconds-long DNS or connectivity blip. 2, 4, 8, 16 sums to 30.
+_SUBMIT_BACKOFF = doubling_backoff_schedule(2, budget_seconds=30)
+
+
 async def post_submission(
     runtime: Runtime,
     *,
@@ -71,47 +78,48 @@ async def post_submission(
     submission: dict[str, Any],
 ) -> httpx.Response | None:
     """POST an evaluation result back to the craft-dashboard API with retry backoff."""
-    max_retries = 3
-    for attempt in range(1, max_retries + 1):
+    attempts = len(_SUBMIT_BACKOFF) + 1
+    for attempt in range(1, attempts + 1):
+        if attempt > 1:
+            await asyncio.sleep(_SUBMIT_BACKOFF[attempt - 2])
         try:
             response = await runtime.http_client.post(
                 "/api/eval/result",
                 json=submission,
                 headers=runtime.headers,
             )
-            if response.status_code in {500, 502, 503, 504} and attempt < max_retries:
+        except httpx.TransportError as exc:
+            if attempt < attempts:
                 logger.warning(
-                    "%s: submit returned %d on attempt %d/%d; retrying in %ds...",
-                    issue_ref,
-                    response.status_code,
-                    attempt,
-                    max_retries,
-                    2**attempt,
-                )
-                await asyncio.sleep(2**attempt)
-                continue
-        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as exc:
-            if attempt < max_retries:
-                logger.warning(
-                    "%s: network error (%s) submitting result on attempt %d/%d; retrying in %ds...",
+                    "%s: network error (%s) submitting result on attempt %d/%d; "
+                    "retrying in %ds...",
                     issue_ref,
                     exc,
                     attempt,
-                    max_retries,
-                    2**attempt,
+                    attempts,
+                    _SUBMIT_BACKOFF[attempt - 1],
                 )
-                await asyncio.sleep(2**attempt)
                 continue
             logger.error(  # noqa: TRY400
                 "%s: failed to submit result after %d attempts: %s",
                 issue_ref,
-                max_retries,
+                attempts,
                 exc,
             )
         except httpx.HTTPError as exc:
             logger.error("%s: HTTP error submitting result: %s", issue_ref, exc)  # noqa: TRY400
             return None
         else:
+            if response.status_code in {500, 502, 503, 504} and attempt < attempts:
+                logger.warning(
+                    "%s: submit returned %d on attempt %d/%d; retrying in %ds...",
+                    issue_ref,
+                    response.status_code,
+                    attempt,
+                    attempts,
+                    _SUBMIT_BACKOFF[attempt - 1],
+                )
+                continue
             return response
     return None
 
@@ -130,8 +138,11 @@ async def release_claim(
             json={"issue_id": issue_id, "reason": reason},
             headers=runtime.headers,
         )
-    except httpx.HTTPError:
-        logger.warning("%s: failed to release claim", issue_ref, exc_info=True)
+    except httpx.HTTPError as exc:
+        # The claim expires server-side, so a failed release only delays the
+        # requeue. It is usually the same outage that broke the submit, and
+        # the exception message is the useful part — a traceback adds nothing.
+        logger.warning("%s: failed to release claim: %s", issue_ref, exc)
         return
 
     if response.status_code != HTTP_OK:
@@ -157,8 +168,8 @@ async def report_quota_pause(runtime: Runtime, *, resume_at: datetime) -> None:
             json={"resume_at": resume_at.isoformat(), "reason": "quota"},
             headers=runtime.headers,
         )
-    except httpx.HTTPError:
-        logger.warning("Could not report quota pause to server", exc_info=True)
+    except httpx.HTTPError as exc:
+        logger.warning("Could not report quota pause to server: %s", exc)
 
 
 async def fetch_project_orgs(

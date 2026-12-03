@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from tenacity import RetryCallState
 
 __all__ = [
+    "doubling_backoff_schedule",
     "is_retriable_http_error",
     "make_before_sleep_log",
     "make_wait_honoring_retry_after",
@@ -47,6 +48,28 @@ def is_retriable_http_error(exc: BaseException) -> bool:
     if isinstance(exc, httpx.HTTPStatusError):
         return exc.response.status_code == HTTP_TOO_MANY_REQUESTS
     return isinstance(exc, httpx.TransportError)
+
+
+def doubling_backoff_schedule(
+    first_wait_seconds: float, *, budget_seconds: float
+) -> tuple[float, ...]:
+    """Return sleep durations doubling from the first wait up to a time budget.
+
+    An attempt count is a poor way to say "outlast a transient outage": how
+    many tries that takes depends on how long each wait is, so callers with
+    that goal state a time budget instead. Waits double from
+    ``first_wait_seconds`` until the running total reaches
+    ``budget_seconds``; the final wait may overshoot the budget by up to its
+    own value, and a budget smaller than the first wait yields a single wait.
+    """
+    waits: list[float] = []
+    total = 0.0
+    wait = first_wait_seconds
+    while not waits or total < budget_seconds:
+        waits.append(wait)
+        total += wait
+        wait *= 2
+    return tuple(waits)
 
 
 def retry_after_seconds(exc: BaseException) -> float | None:
