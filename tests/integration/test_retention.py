@@ -1,6 +1,6 @@
 """Integration tests for snapshot retention."""
 
-from datetime import date, timedelta
+from datetime import UTC, datetime, timedelta
 
 from craft_dashboard.models.project import Project
 from craft_dashboard.models.snapshot import Snapshot
@@ -13,7 +13,10 @@ async def test_prune_old_snapshots_removes_only_expired_rows(
     test_db_session: AsyncSession,
 ) -> None:
     """Snapshot pruning should keep rows at or newer than the retention cutoff."""
-    today = date.today()
+    # prune_old_snapshots derives its cutoff from the UTC date, so the
+    # fixtures must use the same clock: a local-timezone date shifts the
+    # boundary row across the cutoff whenever the local day runs behind UTC.
+    today = datetime.now(UTC).date()
     project = Project(
         name="rockcraft",
         category="application",

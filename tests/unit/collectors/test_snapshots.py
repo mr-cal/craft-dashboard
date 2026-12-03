@@ -922,7 +922,7 @@ class TestBackfillMissingSnapshots:
 
     async def test_backfills_missing_dates(self) -> None:
         """Generates snapshots for each missing date between last snapshot and today."""
-        today = date.today()
+        today = self._DATE
         last = today - timedelta(days=4)  # 3 missing dates: today-3, today-2, today-1
 
         # scalar calls: first returns last_snapshot, then 0 for each exists check
@@ -934,8 +934,12 @@ class TestBackfillMissingSnapshots:
 
         issues = [self._make_issue(30)]  # one open issue
 
-        with patch("craft_dashboard.collectors.snapshots.date") as mock_date:
-            mock_date.today.return_value = today
+        # Pin the clock the backfill actually reads: "today" comes from
+        # datetime.now(UTC).date(), so an unpinned window tracks the runner's
+        # UTC-vs-local relationship and the exists-check count changes when
+        # the two disagree.
+        with patch("craft_dashboard.collectors.snapshots.datetime") as mock_datetime:
+            mock_datetime.now.return_value.date.return_value = today
             filled = await backfill_missing_snapshots(1, issues, session, set())
 
         assert filled == 3
