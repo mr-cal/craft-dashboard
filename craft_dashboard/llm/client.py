@@ -900,12 +900,21 @@ class LocalLLMClient:
 
         if first_chunk_at is not None:
             ttft = first_chunk_at - started
-            generated = len("".join(content_parts))
+            # Content alone reads 0 tok/s for tool-call rounds (the answer is
+            # in the tool-call deltas, not the message body), so count
+            # reasoning and tool-call name/argument characters too.
+            generated_chars = len("".join(content_parts)) + len(
+                "".join(reasoning_parts)
+            )
+            for entry in tool_calls_by_index.values():
+                function = entry["function"]
+                generated_chars += len(function.get("name") or "")
+                generated_chars += len(function.get("arguments") or "")
             generation_span = max(time.monotonic() - first_chunk_at, 0.001)
             logger.debug(
                 "Local LLM stream: ttft=%.1fs, generation=%.1f tok/s (approx), idle_timeout=%.0fs",
                 ttft,
-                generated / _ESTIMATE_CHARS_PER_TOKEN / generation_span,
+                generated_chars / _ESTIMATE_CHARS_PER_TOKEN / generation_span,
                 self.idle_timeout,
             )
 

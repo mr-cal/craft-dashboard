@@ -1013,6 +1013,14 @@ class IssueEvaluator:
                     # result is still in context. Re-running it would cost a
                     # full extra round on the local server, so answer with a
                     # short pointer instead and let the model move on.
+                    logger.debug(
+                        "Tool loop round %d/%d: %s duplicate of round %d; "
+                        "returning pointer instead of re-running",
+                        _round_number,
+                        max_rounds,
+                        name,
+                        duplicate_of,
+                    )
                     duplicate_result = (
                         f"Duplicate call: {name} already ran with these exact "
                         f"arguments in round {duplicate_of}. Its full result "

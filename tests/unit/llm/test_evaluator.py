@@ -1023,6 +1023,7 @@ class TestDuplicateToolCallDedup:
     @pytest.mark.asyncio
     async def test_duplicate_call_skips_dispatch_and_points_at_earlier_result(
         self,
+        caplog: pytest.LogCaptureFixture,
     ) -> None:
         dispatch = AsyncMock(return_value="dir1\t3 files")
         first = _tool_call_response()
@@ -1036,7 +1037,10 @@ class TestDuplicateToolCallDedup:
             model_scoring="scoring-model",
         )
 
-        result = await _evaluate_open_tool_loop(evaluator, _baseline_patches(dispatch))
+        with caplog.at_level("DEBUG", logger="craft_dashboard.llm.evaluator"):
+            result = await _evaluate_open_tool_loop(
+                evaluator, _baseline_patches(dispatch)
+            )
 
         # The identical round-2 call never reached the tool layer.
         assert dispatch.call_count == 1
@@ -1051,6 +1055,14 @@ class TestDuplicateToolCallDedup:
         transcript_rounds = result["transcript"]["rounds"]
         assert transcript_rounds[1]["deduplicated_of_round"] == 1
         assert transcript_rounds[0]["tool"] == "repo_layout"
+        # The dedupe must be greppable in the run log, not only in the
+        # transcript stored server-side.
+        dedupe_lines = [
+            record.getMessage()
+            for record in caplog.records
+            if "duplicate of round 1" in record.getMessage()
+        ]
+        assert any("repo_layout" in line for line in dedupe_lines)
 
     @pytest.mark.asyncio
     async def test_distinct_arguments_are_not_deduplicated(self) -> None:

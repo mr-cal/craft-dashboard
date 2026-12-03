@@ -588,7 +588,9 @@ class TestLocalLLMClientStreaming:
         assert payload["stream_options"] == {"include_usage": True}
 
     @pytest.mark.asyncio
-    async def test_complete_assembles_streamed_tool_calls(self) -> None:
+    async def test_complete_assembles_streamed_tool_calls(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
         lines = _sse_lines(
             [
                 {"choices": [{"index": 0, "delta": {"role": "assistant"}}]},
@@ -638,7 +640,10 @@ class TestLocalLLMClientStreaming:
                 },
             ]
         )
-        with _patch_stream(_FakeStreamingResponse(lines=lines)):
+        with (
+            _patch_stream(_FakeStreamingResponse(lines=lines)),
+            caplog.at_level("DEBUG", logger="craft_dashboard.llm.client"),
+        ):
             client = LocalLLMClient()
             result = await client.complete(
                 model="inkling-2-mini-q8",
@@ -654,6 +659,17 @@ class TestLocalLLMClientStreaming:
                 "function": {"name": "grep_repo", "arguments": '{"pattern": "foo"}'},
             }
         ]
+        # Tool-call rounds carry their answer in the tool-call deltas, not
+        # the message content: the generation-rate telemetry must count those
+        # arguments instead of reading 0 tok/s.
+        stream_lines = [
+            record.getMessage()
+            for record in caplog.records
+            if "Local LLM stream" in record.getMessage()
+        ]
+        assert stream_lines, "expected stream telemetry in debug log"
+        rate = float(stream_lines[0].split("generation=")[1].split(" ")[0])
+        assert rate > 0
 
     @pytest.mark.asyncio
     async def test_missing_usage_falls_back_to_non_streaming(self) -> None:
