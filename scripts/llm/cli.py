@@ -830,10 +830,11 @@ def _handle_fatal_config_error(message: str) -> None:
 )
 @click.option("--project", default="", help="Only evaluate issues for this project")
 @click.option(
-    "--open-only",
-    is_flag=True,
-    default=False,
-    help="Only evaluate open issues",
+    "--state",
+    type=click.Choice(["open", "closed", "all"], case_sensitive=False),
+    default="all",
+    show_default=True,
+    help="Only evaluate issues in this state ('closed' includes merged PRs)",
 )
 @click.option("--force", is_flag=True, default=False, help="Force re-evaluation")
 @click.option(
@@ -852,7 +853,7 @@ def _handle_fatal_config_error(message: str) -> None:
 @click.option(
     "--issue",
     default="",
-    help="Evaluate a single issue/PR number for --project. Implies --force and ignores --open-only/--incomplete/--stale-days.",
+    help="Evaluate a single issue/PR number for --project. Implies --force and ignores --state/--incomplete/--stale-days.",
 )
 @click.option(
     "--concurrency",
@@ -915,7 +916,7 @@ def evaluate_cmd(
     poll_interval: int,
     limit: int,
     project: str,
-    open_only: bool,
+    state: str,
     force: bool,
     incomplete: bool,
     stale_days: int,
@@ -1034,7 +1035,7 @@ def evaluate_cmd(
             poll_interval=poll_interval,
             limit=limit,
             project=project,
-            open_only=open_only,
+            state=state,
             force=force,
             incomplete=incomplete,
             stale_days=stale_days,

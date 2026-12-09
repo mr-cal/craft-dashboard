@@ -166,5 +166,5 @@ class TestCLI:
         assert result.exit_code == 0
         assert "--concurrency" in result.output
         assert "--llm-backend" in result.output
-        assert "--open-only" in result.output
+        assert "--state" in result.output
         assert "--all-issues" not in result.output

@@ -27,12 +27,35 @@ from craft_dashboard.repositories.issue_filters import (
 
 if TYPE_CHECKING:
     from sqlalchemy.sql import Select
+    from sqlalchemy.sql.elements import ColumnElement
+
+
+def issue_state_condition(state: str) -> ColumnElement[bool] | None:
+    """Return the SQL condition restricting ``Issue.state``, or None for "all".
+
+    "closed" means everything that is not open — merged PRs included — because
+    the rest of the evaluation pipeline treats non-open issues identically
+    (summary evals instead of scoring, see ``is_version_outdated_sql_expr``).
+    Splitting merged PRs out of "closed" would strand them outside both
+    filters.
+
+    Raises:
+        ValueError: For a state other than "open", "closed", or "all".
+
+    """
+    if state == "open":
+        return Issue.state == "open"
+    if state == "closed":
+        return Issue.state != "open"
+    if state == "all":
+        return None
+    raise ValueError(f"Unsupported issue state filter: {state!r}")
 
 
 def build_pending_evaluation_query(  # noqa: PLR0913
     *,
     project: str = "",
-    open_only: bool = True,
+    state: str = "open",
     force: bool = False,
     incomplete: bool = False,
     stale_days: int = 0,
@@ -55,7 +78,8 @@ def build_pending_evaluation_query(  # noqa: PLR0913
 
     Args:
         project: Restrict to this project name, if set.
-        open_only: Restrict to open issues.
+        state: Restrict to this issue state: "open", "closed" (anything not
+            open, including merged PRs), or "all".
         force: Return issues even if already fully evaluated at the current
             content hash and eval version.
         incomplete: Restrict to issues with a missing/incomplete evaluation.
@@ -113,8 +137,9 @@ def build_pending_evaluation_query(  # noqa: PLR0913
     if excl is not None:
         query = query.where(excl)
 
-    if open_only:
-        query = query.where(Issue.state == "open")
+    state_cond = issue_state_condition(state)
+    if state_cond is not None:
+        query = query.where(state_cond)
 
     if project:
         query = query.where(Project.name == project)

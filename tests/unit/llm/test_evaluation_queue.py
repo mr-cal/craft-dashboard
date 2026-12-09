@@ -2,8 +2,12 @@
 
 from datetime import UTC, datetime
 
+import pytest
 from craft_dashboard.llm.content_hash import compute_content_hash
-from craft_dashboard.llm.evaluation_queue import build_pending_evaluation_query
+from craft_dashboard.llm.evaluation_queue import (
+    build_pending_evaluation_query,
+    issue_state_condition,
+)
 from craft_dashboard.llm.evaluator import (
     CLOSED_ISSUE_EVAL_VERSION,
     CLOSED_PR_EVAL_VERSION,
@@ -160,7 +164,7 @@ class TestBuildPendingEvaluationQuery:
         )
         await _seed(test_db_session, project, issue, evaluation)
 
-        query = build_pending_evaluation_query(open_only=False).limit(1)
+        query = build_pending_evaluation_query(state="all").limit(1)
         result = await test_db_session.execute(query)
         row = result.first()
 
@@ -193,11 +197,46 @@ class TestBuildPendingEvaluationQuery:
         )
         await _seed(test_db_session, project, issue, evaluation)
 
-        query = build_pending_evaluation_query(open_only=False).limit(1)
+        query = build_pending_evaluation_query(state="all").limit(1)
         result = await test_db_session.execute(query)
         row = result.first()
 
         assert row is not None
+
+    async def test_state_closed_returns_only_non_open_issues(
+        self, test_db_session
+    ) -> None:
+        """state="closed" selects everything that is not open — closed issues
+        and merged PRs — and never an open issue."""
+        project = make_project(id=1, name="snapcraft")
+        open_issue = make_issue(
+            id=1, project_id=1, external_id="1", state="open", title="t", body="b"
+        )
+        closed_issue = make_issue(
+            id=2, project_id=1, external_id="2", state="closed", title="t", body="b"
+        )
+        merged_pr = make_issue(
+            id=3,
+            project_id=1,
+            external_id="3",
+            state="merged",
+            issue_type="pull_request",
+            title="t",
+            body="b",
+        )
+        await _seed(test_db_session, project, open_issue, closed_issue, merged_pr)
+
+        rows = (
+            await test_db_session.execute(
+                build_pending_evaluation_query(state="closed")
+            )
+        ).all()
+
+        assert [row[0].id for row in rows] == [2, 3]
+
+    def test_state_condition_rejects_unknown_state(self) -> None:
+        with pytest.raises(ValueError, match="Unsupported issue state filter"):
+            issue_state_condition("archived")
 
     async def test_expected_version_sql_expr_matches_issue_state(
         self, test_db_session
@@ -365,7 +404,7 @@ class TestBuildPendingEvaluationQuery:
         await test_db_session.commit()
 
         result = await test_db_session.execute(
-            build_pending_evaluation_query(open_only=False)
+            build_pending_evaluation_query(state="all")
         )
         pending_issue_ids = {row[0].id for row in result.all()}
 

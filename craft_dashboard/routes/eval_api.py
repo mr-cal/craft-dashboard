@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from packaging.version import InvalidVersion
@@ -26,7 +26,10 @@ from craft_dashboard.git_mirrors.paths import canonical_git_project_name
 from craft_dashboard.llm.client import OPENROUTER_BASE_URL
 from craft_dashboard.llm.content_hash import compute_content_hash
 from craft_dashboard.llm.embeddings import EmbeddingClient
-from craft_dashboard.llm.evaluation_queue import build_pending_evaluation_query
+from craft_dashboard.llm.evaluation_queue import (
+    build_pending_evaluation_query,
+    issue_state_condition,
+)
 from craft_dashboard.llm.evaluator import current_version_for_item
 from craft_dashboard.llm.exceptions import LLMValidationError
 from craft_dashboard.models.commit_scan_evidence_path import CommitScanEvidencePath
@@ -140,7 +143,7 @@ async def _maybe_record_queue_snapshot(
     # Count all pending issues across both open and closed states that need evaluation.
     pending_query = (
         build_pending_evaluation_query(
-            open_only=False,
+            state="all",
             filtered_issues=filtered_issues,
             now=now,
             for_update=False,
@@ -304,7 +307,7 @@ async def _fetch_issue_and_latest_evaluation(
     session: AsyncSession,
     *,
     project: str = "",
-    open_only: bool = True,
+    state: str = "open",
     force: bool = False,
     incomplete: bool = False,
     stale_days: int = 0,
@@ -313,7 +316,7 @@ async def _fetch_issue_and_latest_evaluation(
 ) -> tuple[Issue, str, LLMEvaluation | None] | None:
     query = build_pending_evaluation_query(
         project=project,
-        open_only=open_only,
+        state=state,
         force=force,
         incomplete=incomplete,
         stale_days=stale_days,
@@ -408,7 +411,7 @@ async def next_issue(
     authorization: str = Header(default=""),
     x_worker_version: str | None = Header(default=None, alias="X-Worker-Version"),
     project: str = Query(default=""),
-    open_only: bool = Query(default=True),
+    state: Literal["open", "closed", "all"] = Query(default="open"),
     force: bool = Query(default=False),
     incomplete: bool = Query(default=False),
     stale_days: int = Query(default=0),
@@ -436,8 +439,8 @@ async def next_issue(
         session,
         project=project,
         # A single targeted issue may be closed/merged or already evaluated;
-        # don't let the open/hash filters silently skip it.
-        open_only=open_only if not external_id else False,
+        # don't let the state/hash filters silently skip it.
+        state=state if not external_id else "all",
         force=force or bool(external_id),
         incomplete=incomplete,
         stale_days=stale_days,
@@ -895,7 +898,7 @@ async def eval_status(
     authorization: str = Header(default=""),
     x_worker_version: str | None = Header(default=None, alias="X-Worker-Version"),
     project: str = Query(default=""),
-    open_only: bool = Query(default=False),
+    state: Literal["open", "closed", "all"] = Query(default="all"),
     force: bool = Query(default=False),
     incomplete: bool = Query(default=False),
     stale_days: int = Query(default=0),
@@ -949,8 +952,9 @@ async def eval_status(
         .join(Project, Issue.project_id == Project.id)
         .where(LLMEvaluation.model_name.like(f"{_PREFLIGHT_RELEASE_PREFIX}%"))
     )
-    if open_only:
-        preflight_blocked_query = preflight_blocked_query.where(Issue.state == "open")
+    state_cond = issue_state_condition(state)
+    if state_cond is not None:
+        preflight_blocked_query = preflight_blocked_query.where(state_cond)
     if project:
         preflight_blocked_query = preflight_blocked_query.where(Project.name == project)
     if excl is not None:
@@ -959,8 +963,8 @@ async def eval_status(
 
     # Build base issue query (no latest_evaluation join — used for total_issues)
     base_query = select(Issue.id).join(Project, Issue.project_id == Project.id)
-    if open_only:
-        base_query = base_query.where(Issue.state == "open")
+    if state_cond is not None:
+        base_query = base_query.where(state_cond)
     if project:
         base_query = base_query.where(Project.name == project)
     if excl is not None:
@@ -978,7 +982,7 @@ async def eval_status(
     pending_query = (
         build_pending_evaluation_query(
             project=project,
-            open_only=open_only,
+            state=state,
             force=force,
             incomplete=incomplete,
             stale_days=stale_days,

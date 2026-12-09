@@ -1034,7 +1034,7 @@ async def run_evaluate_loop(
     poll_interval: int,
     limit: int,
     project: str,
-    open_only: bool,
+    state: str,
     force: bool,
     incomplete: bool,
     stale_days: int,
@@ -1070,7 +1070,7 @@ async def run_evaluate_loop(
     }
     params = build_queue_params(
         project=project,
-        open_only=open_only,
+        state=state,
         force=force,
         incomplete=incomplete,
         stale_days=stale_days,
@@ -1097,7 +1097,7 @@ async def run_evaluate_loop(
         tool_call_delay=tool_delay,
     )
 
-    filter_desc = describe_filters(project=project, open_only=open_only)
+    filter_desc = describe_filters(project=project, state=state)
 
     try:
         async with httpx.AsyncClient(

@@ -61,7 +61,7 @@ def resolve_server_verify(server_ca_cert: str) -> bool | str:
 def build_queue_params(
     *,
     project: str,
-    open_only: bool,
+    state: str,
     force: bool,
     incomplete: bool,
     stale_days: int,
@@ -70,7 +70,7 @@ def build_queue_params(
     """Build the query string shared by ``/api/eval/next`` and ``/status``."""
     return {
         "project": project,
-        "open_only": open_only,
+        "state": state,
         "force": force,
         "incomplete": incomplete,
         "stale_days": stale_days,
@@ -78,11 +78,13 @@ def build_queue_params(
     }
 
 
-def describe_filters(*, project: str, open_only: bool) -> str:
+def describe_filters(*, project: str, state: str) -> str:
     """Return the parenthesised filter summary used in the startup banner."""
     filter_parts = []
     if project:
         filter_parts.append(project)
-    if open_only:
+    if state == "open":
         filter_parts.append("open only")
+    elif state == "closed":
+        filter_parts.append("closed only")
     return f" ({', '.join(filter_parts)})" if filter_parts else ""

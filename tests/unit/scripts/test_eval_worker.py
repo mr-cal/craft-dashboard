@@ -66,7 +66,7 @@ DEFAULT_KWARGS = {
     "poll_interval": 1,
     "limit": 1,
     "project": "",
-    "open_only": True,
+    "state": "open",
     "force": False,
     "incomplete": False,
     "stale_days": 0,

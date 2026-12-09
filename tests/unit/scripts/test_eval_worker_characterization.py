@@ -63,7 +63,7 @@ DEFAULT_KWARGS = {
     "poll_interval": 1,
     "limit": 2,
     "project": "snapcraft",
-    "open_only": True,
+    "state": "open",
     "force": False,
     "incomplete": False,
     "stale_days": 0,
@@ -450,7 +450,7 @@ async def test_run_evaluate_loop_passes_filters_concurrency_and_issue_limit_to_r
     runtime = seen_runtimes[0]
     assert runtime.params == {
         "project": "snapcraft",
-        "open_only": True,
+        "state": "open",
         "force": False,
         "incomplete": False,
         "stale_days": 0,

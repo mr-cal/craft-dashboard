@@ -69,7 +69,7 @@ collect:  ## Run data collection (all sources)
 
 .PHONY: llm
 llm:  ## Run LLM evaluation (open issues only)
-	uv run scripts/run_llm.py evaluate --open-only
+	uv run scripts/run_llm.py evaluate --state open
 
 .PHONY: migrate-csv
 migrate-csv:  ## One-time CSV migration from starcraft-stats

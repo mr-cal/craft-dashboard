@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
 _AUTH = {
     "Authorization": "Bearer test-eval-token",
-    "X-Worker-Version": "0.5.0",
+    "X-Worker-Version": "0.8.0",
 }
 
 
@@ -217,10 +217,10 @@ async def test_pending_query_priority_orders_never_evaluated_then_stale_versions
         content_changed_eval,
     )
 
-    assert await _issue_ids(test_db_session, open_only=False) == [1, 2, 3, 4, 5]
+    assert await _issue_ids(test_db_session, state="all") == [1, 2, 3, 4, 5]
 
 
-async def test_pending_query_applies_open_only_after_priority_filtering(
+async def test_pending_query_applies_state_after_priority_filtering(
     test_db_session: AsyncSession,
 ) -> None:
     project = make_project(id=1)
@@ -236,7 +236,8 @@ async def test_pending_query_applies_open_only_after_priority_filtering(
     await _seed(test_db_session, project, closed_never, open_changed, changed_eval)
 
     assert await _issue_ids(test_db_session) == [2]
-    assert await _issue_ids(test_db_session, open_only=False) == [1, 2]
+    assert await _issue_ids(test_db_session, state="all") == [1, 2]
+    assert await _issue_ids(test_db_session, state="closed") == [1]
 
 
 async def test_pending_query_has_no_implicit_batch_limit(

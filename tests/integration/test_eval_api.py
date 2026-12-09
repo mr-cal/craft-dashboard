@@ -49,7 +49,7 @@ class TestClient(FastAPITestClient):
 
     def request(self, method: str, url: str, **kwargs: Any) -> Any:  # type: ignore[override]
         headers = dict(kwargs.pop("headers", None) or {})
-        headers.setdefault("X-Worker-Version", "0.5.0")
+        headers.setdefault("X-Worker-Version", "0.8.0")
         if headers.get("X-Worker-Version") is None:
             del headers["X-Worker-Version"]
         return super().request(method, url, headers=headers, **kwargs)
@@ -266,6 +266,39 @@ class TestEvalNextIntegration:
         assert response.json()["issue_id"] == 2
         assert response.json()["title"] == "Unlocked"
 
+    def test_next_state_closed_returns_only_non_open_issues(
+        self, test_db_session: AsyncSession
+    ) -> None:
+        """state=closed re-evaluates the closed backlog, never open issues."""
+        project = make_project(id=1, name="snapcraft")
+        closed_issue = make_issue(
+            id=1,
+            project_id=1,
+            external_id="1",
+            title="Closed issue",
+            state="closed",
+        )
+        open_issue = make_issue(
+            id=2,
+            project_id=1,
+            external_id="2",
+            title="Open issue",
+        )
+        asyncio.get_event_loop().run_until_complete(
+            _seed_entities(test_db_session, project, closed_issue, open_issue)
+        )
+        app, token = _create_eval_app(test_db_session)
+
+        with TestClient(app) as client:
+            response = client.get(
+                "/api/eval/next?state=closed",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+
+        assert response.status_code == 200
+        assert response.json()["issue_id"] == 1
+        assert response.json()["state"] == "closed"
+
     def test_next_incomplete_does_not_requeue_closed_issue_without_scores(
         self, test_db_session: AsyncSession
     ) -> None:
@@ -300,7 +333,7 @@ class TestEvalNextIntegration:
 
         with TestClient(app) as client:
             response = client.get(
-                "/api/eval/next?open_only=false&incomplete=true",
+                "/api/eval/next?state=all&incomplete=true",
                 headers={"Authorization": f"Bearer {token}"},
             )
 
@@ -425,7 +458,7 @@ class TestEvalNextIntegration:
 
         with TestClient(app) as client:
             response = client.get(
-                "/api/eval/next?open_only=false",
+                "/api/eval/next?state=all",
                 headers={"Authorization": f"Bearer {token}"},
             )
 
@@ -675,11 +708,11 @@ class TestEvalNextPriorityOrdering:
         with TestClient(app) as client:
             self.client = client
             first = self.client.get(
-                "/api/eval/next?open_only=false",
+                "/api/eval/next?state=all",
                 headers={"Authorization": f"Bearer {token}"},
             )
             second = self.client.get(
-                "/api/eval/next?open_only=false",
+                "/api/eval/next?state=all",
                 headers={"Authorization": f"Bearer {token}"},
             )
 
@@ -885,11 +918,11 @@ class TestEvalNextPriorityOrdering:
         with TestClient(app) as client:
             self.client = client
             first = self.client.get(
-                "/api/eval/next?open_only=false",
+                "/api/eval/next?state=all",
                 headers={"Authorization": f"Bearer {token}"},
             )
             second = self.client.get(
-                "/api/eval/next?open_only=false",
+                "/api/eval/next?state=all",
                 headers={"Authorization": f"Bearer {token}"},
             )
 
@@ -957,11 +990,11 @@ class TestEvalNextPriorityOrdering:
         with TestClient(app) as client:
             self.client = client
             first = self.client.get(
-                "/api/eval/next?open_only=false",
+                "/api/eval/next?state=all",
                 headers={"Authorization": f"Bearer {token}"},
             )
             second = self.client.get(
-                "/api/eval/next?open_only=false",
+                "/api/eval/next?state=all",
                 headers={"Authorization": f"Bearer {token}"},
             )
 
@@ -2302,12 +2335,12 @@ class TestEvalStatusIntegration:
             "total_open": 5,
             "authenticated_as": "test-token",
             "permissions": ["eval:write", "eval:admin"],
-            "min_worker_version": "0.5.0",
+            "min_worker_version": "0.8.0",
         }
 
         with TestClient(app) as client:
             open_resp = client.get(
-                "/api/eval/status?open_only=true",
+                "/api/eval/status?state=open",
                 headers={"Authorization": f"Bearer {token}"},
             )
         assert open_resp.status_code == 200
@@ -2496,6 +2529,7 @@ class TestNextIssueShaPinning:
     def test_response_includes_pinned_shas_for_own_project(
         self, test_db_session: AsyncSession, tmp_path: Path
     ) -> None:
+        eval_api.limiter.reset()
         project = make_project(id=1, name="craft-parts", category="library")
         issue = make_issue(id=1, project_id=1, external_id="1", state="open")
         asyncio.get_event_loop().run_until_complete(
@@ -2528,6 +2562,7 @@ class TestNextIssueShaPinning:
         self, test_db_session: AsyncSession, tmp_path: Path
     ) -> None:
         """A craft-application project must also pin every craft-library's HEAD."""
+        eval_api.limiter.reset()
         project = make_project(id=1, name="snapcraft", category="application")
         issue = make_issue(id=1, project_id=1, external_id="1", state="open")
         asyncio.get_event_loop().run_until_complete(
@@ -2623,6 +2658,7 @@ class TestNextIssueShaPinning:
     def test_missing_mirror_omits_that_project_from_repo_shas(
         self, test_db_session: AsyncSession, tmp_path: Path
     ) -> None:
+        eval_api.limiter.reset()
         project = make_project(id=1, name="craft-parts", category="library")
         issue = make_issue(id=1, project_id=1, external_id="1", state="open")
         asyncio.get_event_loop().run_until_complete(
@@ -2649,6 +2685,7 @@ class TestNextIssueShaPinning:
         `project` and looks up pinned_shas with), by resolving the mirror
         directory via the unsuffixed name.
         """
+        eval_api.limiter.reset()
         project = make_project(
             id=1, name="snapcraft (launchpad)", category="application"
         )

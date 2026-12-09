@@ -22,7 +22,7 @@ def test_help_lists_http_evaluate_options() -> None:
     assert "--interval" in result.output
     assert "--concurrency" in result.output
     assert "--log" in result.output
-    assert "--open-only" in result.output
+    assert "--state" in result.output
     assert "--all-issues" not in result.output
     assert "continuous" in result.output.lower()
 
@@ -67,11 +67,11 @@ def test_evaluate_runs_with_unified_llm_config(monkeypatch) -> None:
     assert run_loop.call_args.kwargs["model_scoring"] == "local-model"
     assert run_loop.call_args.kwargs["concurrency"] == 4
     assert run_loop.call_args.kwargs["poll_interval"] == 15
-    assert run_loop.call_args.kwargs["open_only"] is False
+    assert run_loop.call_args.kwargs["state"] == "all"
     assert run_loop.call_args.kwargs["log"] is False
 
 
-def test_evaluate_passes_open_only_flag(monkeypatch) -> None:
+def test_evaluate_passes_state_option(monkeypatch) -> None:
     runner = CliRunner()
     monkeypatch.setenv("DASHBOARD_URL", "http://localhost:8000")
     monkeypatch.setenv("EVAL_API_TOKEN", "test-token")
@@ -94,13 +94,23 @@ def test_evaluate_passes_open_only_flag(monkeypatch) -> None:
         cli,
         [
             "evaluate",
-            "--open-only",
+            "--state",
+            "closed",
         ],
     )
 
     assert result.exit_code == 0
     run_loop.assert_called_once()
-    assert run_loop.call_args.kwargs["open_only"] is True
+    assert run_loop.call_args.kwargs["state"] == "closed"
+
+
+def test_evaluate_rejects_unknown_state(monkeypatch) -> None:
+    runner = CliRunner()
+
+    result = runner.invoke(cli, ["evaluate", "--state", "archived"])
+
+    assert result.exit_code != 0
+    assert "Invalid value for '--state'" in result.output
 
 
 def test_evaluate_passes_log_flag(monkeypatch) -> None:
