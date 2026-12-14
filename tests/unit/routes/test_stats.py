@@ -116,7 +116,7 @@ class TestStatsRoutes:
             in response.text
         )
         assert 'id="snapshot-table"' in response.text
-        assert "Annual delivery &amp; project state" in response.text
+        assert "Project state" in response.text
         assert 'name="trend-projects"' in response.text
         # Verify only all-projects is checked by default and not duplicated
         assert (

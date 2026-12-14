@@ -7,7 +7,6 @@
 <div class="row--25-75">
   <div class="col">
     <h3>System status</h3>
-    <p>Live status and GitHub API budgets.</p>
   </div>
   <div class="col">
     <div
@@ -63,7 +62,6 @@
 <div class="row--25-75">
   <div class="col">
     <h3>Run history</h3>
-    <p>Collection run history. Click any row to see which issues were collected.</p>
   </div>
   <div class="col">
     {% if collection_runs %}
@@ -180,9 +178,6 @@
 <div class="row--25-75" id="refresh-schedule">
   <div class="col">
     <h3>Refresh schedule</h3>
-    <p>
-      Open issues refresh every 10 minutes. Each hour, the project that has gone longest without a full sync (open and closed issues) is refreshed. The top row is up next in the rotation. Failure counters track consecutive failures; projects with recent intermittent failures in the last 24 hours show a caution indicator.
-    </p>
   </div>
   <div class="col">
     {% if project_refresh_list %}
@@ -284,7 +279,6 @@
 <div class="row--25-75">
   <div class="col">
     <h3>Recent activity</h3>
-    <p>Latest issue activity across tracked repositories.</p>
   </div>
   <div class="col">
     {% include "admin/_recent_activity_rows.html" %}

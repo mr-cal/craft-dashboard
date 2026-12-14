@@ -10,11 +10,6 @@
 <div class="row--25-75">
   <div class="col">
     <h3>LLM token usage</h3>
-    <p>Token consumption by the LLM evaluation pipeline.</p>
-    <div style="font-size: 0.875rem; display: flex; flex-direction: column; gap: 0.25rem; margin-top: 1rem;">
-      <a href="/issues?llm_status=no_llm&state=open">View issues with no LLM data</a>
-      <a href="/issues?llm_status=partial_llm&state=open">View issues with incomplete LLM data</a>
-    </div>
   </div>
   <div class="col">
     <h4>Last 7 days</h4>
@@ -119,7 +114,7 @@
     </table>
   </div>
   <div class="col">
-    <h4>Daily evaluations (last 14 days)</h4>
+    <h4>Daily evaluations</h4>
     {% if llm_daily_stats %}
     <table>
       <thead>
@@ -150,10 +145,6 @@
 <div class="row">
   <div class="col-12">
     <h3>Eval queue depth over time</h3>
-    <p>
-      Pending issues waiting for evaluation, sampled when workers poll
-      <code>/api/eval/next</code>. Only records data while an evaluation worker is actively running.
-    </p>
     {% if llm_queue_depth_history %}
     <div style="position: relative; width: 100%; height: 320px;">
       <canvas id="queue-depth-chart" style="width: 100%; height: 100%;"></canvas>
@@ -240,11 +231,6 @@
     </p>
     {% endif %}
     {% endif %}
-    <p>
-      Issues marked for re-evaluation per day by commit scanner signal type.
-      Because an issue can match multiple signals in a single pass, the chart
-      stacks signal matches, while the headline total above counts unique issues.
-    </p>
     {% if commit_scan_history %}
     {% set total_inval = commit_scan_history | sum(attribute="qualified_ref") + commit_scan_history | sum(attribute="path") + commit_scan_history | sum(attribute="semantic") + commit_scan_history | sum(attribute="bare_ref") + commit_scan_history | sum(attribute="launchpad") %}
     {% if total_inval == 0 %}
@@ -312,7 +298,6 @@
 <div class="row">
   <div class="col-12">
     <h3>Evaluation API Tokens</h3>
-    <p>Registered API tokens used for evaluation workers and background runs.</p>
     {% if eval_tokens %}
     <table>
       <thead>

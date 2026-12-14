@@ -1216,6 +1216,23 @@ class TestDailyEvaluationStats:
 
         assert len(stats) == 2
 
+    async def test_orders_days_newest_first(self, test_db_session) -> None:
+        """The admin table reads top-down, so the most recent day is first."""
+        await _seed_admin_data(test_db_session)
+
+        with patch(
+            "craft_dashboard.services.admin_service.datetime", FrozenStatsDateTime
+        ):
+            FrozenStatsDateTime.frozen_now = datetime(2025, 1, 10, 12, 0, tzinfo=UTC)
+            stats = await AdminService(test_db_session).get_daily_evaluation_stats(
+                days=14
+            )
+
+        assert stats == [
+            {"date": "2025-01-08", "count": 1},
+            {"date": "2024-12-31", "count": 1},
+        ]
+
     async def test_excludes_pending_placeholder_rows(self, test_db_session) -> None:
         """A "pending" claim placeholder must not inflate a day's count.
 

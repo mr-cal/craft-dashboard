@@ -770,7 +770,7 @@ class AdminService:
                 ~LLMEvaluation.model_name.like("released:%"),
             )
             .group_by(day)
-            .order_by(day)
+            .order_by(day.desc())
         )
         result = await self.session.execute(query)
         return [{"date": str(row.day), "count": row.total} for row in result]
