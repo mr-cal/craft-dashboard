@@ -44,6 +44,9 @@ class _FakeSession:
     async def execute(self, _stmt: object) -> _FakeResult:
         return _FakeResult(None)
 
+    async def rollback(self) -> None:
+        pass
+
 
 def _make_session_factory():
     @asynccontextmanager

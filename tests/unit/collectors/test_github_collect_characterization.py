@@ -220,6 +220,7 @@ async def test_open_collection_reads_open_watermark_and_writes_start_time_on_suc
 ) -> None:
     watermark = datetime(2025, 1, 1, 12, 0, tzinfo=UTC)
     session = MagicMock()
+    session.rollback = AsyncMock()
     collector = MagicMock()
     collector.check_rate_limit.return_value = {
         "core_remaining": 1000,
@@ -300,6 +301,7 @@ async def test_open_watermark_not_advanced_when_collect_issues_raises(
 ) -> None:
     watermark = datetime(2025, 1, 1, 12, 0, tzinfo=UTC)
     session = MagicMock()
+    session.rollback = AsyncMock()
     collector = MagicMock()
     collector.check_rate_limit.return_value = {
         "core_remaining": 1000,

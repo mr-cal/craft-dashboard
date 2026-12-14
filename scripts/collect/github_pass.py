@@ -326,8 +326,13 @@ async def _run_phase_when_due(
             last.isoformat(),
         )
         return
-    if await run():
-        await _upsert_collection_watermark(session, project_id, watermark_source)
+    if not await run():
+        # A failed phase can leave this shared session's transaction aborted
+        # (e.g. a DataError on one oversized row); without a rollback, every
+        # later phase on the session fails with InFailedSQLTransactionError.
+        await session.rollback()
+        return
+    await _upsert_collection_watermark(session, project_id, watermark_source)
 
 
 async def _collect_open_issues(
@@ -406,6 +411,9 @@ async def _collect_open_issues(
         raise
     except Exception as exc:
         logger.exception("Failed to collect open GitHub issues for %s", project_name)
+        # _collect_one reuses this session afterwards; an aborted transaction
+        # here would poison its next query.
+        await session.rollback()
         error_summary = _summarize_exception(exc)
         stats.errors.append({"project": project_name, "error": error_summary})
         async with session_factory() as err_session:
@@ -544,6 +552,9 @@ async def _collect_all_issues(
         raise
     except Exception as exc:
         logger.exception("Failed to collect GitHub data for %s", project_name)
+        # _collect_one reuses this session afterwards; an aborted transaction
+        # here would poison its next query.
+        await session.rollback()
         error_summary = _summarize_exception(exc)
         stats.errors.append({"project": project_name, "error": error_summary})
         async with session_factory() as err_session:

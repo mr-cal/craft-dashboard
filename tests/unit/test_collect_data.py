@@ -55,6 +55,9 @@ class _FakeSession:
     async def commit(self) -> None:
         pass
 
+    async def rollback(self) -> None:
+        pass
+
 
 class _RecordingSession:
     """Fake session that records executed statements."""
@@ -68,6 +71,9 @@ class _RecordingSession:
         return _FakeResult(self._project_id)
 
     async def commit(self) -> None:
+        pass
+
+    async def rollback(self) -> None:
         pass
 
 
@@ -746,3 +752,107 @@ class TestRotationMode:
         assert "Rotation: no projects found" in caplog.text
         collect_github_mock.assert_not_awaited()
         collect_launchpad_mock.assert_not_awaited()
+
+
+class _RollbackTrackingSession:
+    """Fake session that records whether a rollback was requested."""
+
+    def __init__(self) -> None:
+        self.rolled_back = False
+
+    async def rollback(self) -> None:
+        self.rolled_back = True
+
+
+class TestPhaseFailureRollback:
+    """A failed phase must not leave the shared session's transaction aborted.
+
+    bincraft's CI pass aborted on a DataError (a 400+ character workflow
+    name), and every later query on the same per-project session then failed
+    with InFailedSQLTransactionError, taking the open-issue phase down with
+    it.
+    """
+
+    @pytest.mark.asyncio
+    async def test_failed_phase_rolls_back_and_skips_watermark(
+        self, monkeypatch
+    ) -> None:
+        session = _RollbackTrackingSession()
+        run = AsyncMock(return_value=False)
+        upsert = AsyncMock()
+        monkeypatch.setattr(github_pass, "_upsert_collection_watermark", upsert)
+        monkeypatch.setattr(
+            github_pass, "_get_collection_watermark", AsyncMock(return_value=None)
+        )
+
+        await github_pass._run_phase_when_due(
+            session,
+            387214,
+            "bincraft",
+            "github:ci",
+            1,
+            force=True,
+            phase_name="ci",
+            run=run,
+        )
+
+        run.assert_awaited_once()
+        assert session.rolled_back
+        upsert.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_successful_phase_skips_rollback_and_advances_watermark(
+        self, monkeypatch
+    ) -> None:
+        session = _RollbackTrackingSession()
+        run = AsyncMock(return_value=True)
+        upsert = AsyncMock()
+        monkeypatch.setattr(github_pass, "_upsert_collection_watermark", upsert)
+        monkeypatch.setattr(
+            github_pass, "_get_collection_watermark", AsyncMock(return_value=None)
+        )
+
+        await github_pass._run_phase_when_due(
+            session,
+            387214,
+            "bincraft",
+            "github:ci",
+            1,
+            force=True,
+            phase_name="ci",
+            run=run,
+        )
+
+        assert not session.rolled_back
+        upsert.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_open_issue_failure_rolls_back_session(self, monkeypatch) -> None:
+        session = _RollbackTrackingSession()
+        config = SimpleNamespace(maintainers=["alice"], filtered_issues={})
+        monkeypatch.setattr(
+            github_pass, "_get_collection_watermark", AsyncMock(return_value=None)
+        )
+        monkeypatch.setattr(
+            github_pass,
+            "_retry_github",
+            AsyncMock(side_effect=RuntimeError("aborted")),
+        )
+        monkeypatch.setattr(github_pass, "record_refresh_error", AsyncMock())
+
+        stats = github_pass.CollectionStats()
+        await github_pass._collect_open_issues(
+            MagicMock(),
+            config,
+            session,
+            _make_session_factory(),
+            "bincraft",
+            387214,
+            stats,
+            set(),
+            0,
+            None,
+        )
+
+        assert session.rolled_back
+        assert stats.errors[0]["project"] == "bincraft"

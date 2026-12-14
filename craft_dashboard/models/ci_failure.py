@@ -48,7 +48,9 @@ class CIWorkflowRun(Base):
     )
     run_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
     run_attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
-    workflow_name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    # Unbounded: workflow names are external data and dependabot "Graph
+    # Update" names embed the full list of touched paths (400+ chars).
+    workflow_name: Mapped[str] = mapped_column(Text, nullable=False, index=True)
     head_branch: Mapped[str | None] = mapped_column(String(255), nullable=True)
     head_sha: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
     # "push", "pull_request", "pull_request_target", "merge_group",
@@ -110,7 +112,7 @@ class CIJobFailure(Base):
         ForeignKey("projects.id"), nullable=False, index=True
     )
     job_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
-    job_name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    job_name: Mapped[str] = mapped_column(Text, nullable=False, index=True)
     # Matrix cell value split out of job_name (e.g. "openstack:ubuntu-24.04-64"
     # from "integration-spread-tests (openstack:ubuntu-24.04-64)") so matrix
     # cells of the same job are grouped together rather than treated as
