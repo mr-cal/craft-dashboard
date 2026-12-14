@@ -173,6 +173,7 @@ function updateClosedChart() {
   closedChart.data.labels = unifiedDates;
   
   const dataKey = getDataKey("closed");
+  const openedKey = getDataKey("opened");
   if (!dataKey) {
     closedChart.data.labels = [];
     closedChart.data.datasets = [];
@@ -180,22 +181,37 @@ function updateClosedChart() {
     return;
   }
   
-  closedChart.data.datasets = selected.map((name) => {
-    const rawData = (alignData(name, dataKey, unifiedDates)
-                    || alignData(name, "closed", unifiedDates)).map(v => v !== null ? v * 7 : null); // Scale to per-week
-    const smoothedData = rollingAverage(rawData, 28); // 4-week rolling average
+  closedChart.data.datasets = selected.flatMap((name) => {
     const colorIdx = name === "all-projects" ? 0 : order.indexOf(name);
     const color = CHART_COLORS.palette[colorIdx % CHART_COLORS.palette.length];
     
-    return {
+    const closedData = (alignData(name, dataKey, unifiedDates)
+                    || alignData(name, "closed", unifiedDates)).map(v => v !== null ? v * 7 : null); // Scale to per-week
+    const closedSet = {
       label: name,
-      data: smoothedData,
+      data: rollingAverage(closedData, 28), // 4-week rolling average
       borderColor: color,
       backgroundColor: color + "20",
       borderWidth: 2,
       fill: false,
       tension: 0.1,
     };
+    if (!openedKey) return [closedSet];
+    const openedData = (alignData(name, openedKey, unifiedDates)
+                     || alignData(name, "opened", unifiedDates)).map(v => v !== null ? v * 7 : null);
+    return [
+      closedSet,
+      {
+        label: `${name} (opened)`,
+        data: rollingAverage(openedData, 28),
+        borderColor: color,
+        backgroundColor: color + "20",
+        borderWidth: 2,
+        borderDash: [6, 4], // dashed = opened, solid = closed
+        fill: false,
+        tension: 0.1,
+      },
+    ];
   });
   
   closedChart.update();
@@ -465,7 +481,7 @@ function applyDateFilterForRange(startDate, endDate) {
 
 const issuesChart = createLineChart("issues-chart", "Open issues & PRs (4-week avg)");
 const medianAgeChart = createLineChart("median-age-chart", "Median age (days, 4-week avg)");
-const closedChart = createLineChart("closed-chart", "Closed per week (4-week avg)");
+const closedChart = createLineChart("closed-chart", "Opened & closed per week (4-week avg)");
 
 registry.watchTheme();
 

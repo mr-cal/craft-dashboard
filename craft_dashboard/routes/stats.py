@@ -46,11 +46,26 @@ _SCALAR_KEYS = [
     "closed_external",
     "closed_internal",
     "closed_bots",
+    "opened_issues",
+    "opened_prs",
+    "opened_issues_external",
+    "opened_prs_external",
+    "opened_issues_internal",
+    "opened_prs_internal",
+    "opened_issues_bots",
+    "opened_prs_bots",
+    "opened",
+    "opened_external",
+    "opened_internal",
+    "opened_bots",
     "open_bugs",
 ]
 # State-based keys are forward-filled in the all-projects aggregate
-# when a project is missing data for a date.
-_FORWARD_FILL_KEYS = frozenset(k for k in _SCALAR_KEYS if k.startswith("open"))
+# when a project is missing data for a date. Event-based keys (closed,
+# opened) zero-fill instead.
+_FORWARD_FILL_KEYS = frozenset(
+    k for k in _SCALAR_KEYS if k.startswith("open") and not k.startswith("opened")
+)
 _MEDIAN_AGE_KEYS = [
     "median_issue_age",
     "median_pr_age",
@@ -491,6 +506,14 @@ async def trends_all_data(
             Snapshot.closed_prs_internal,
             Snapshot.closed_issues_bots,
             Snapshot.closed_prs_bots,
+            Snapshot.opened_issues,
+            Snapshot.opened_prs,
+            Snapshot.opened_issues_external,
+            Snapshot.opened_issues_internal,
+            Snapshot.opened_prs_external,
+            Snapshot.opened_prs_internal,
+            Snapshot.opened_issues_bots,
+            Snapshot.opened_prs_bots,
         )
         .join(Project, Snapshot.project_id == Project.id)
         .order_by(Project.display_order, Snapshot.snapshot_date)
@@ -538,6 +561,18 @@ async def trends_all_data(
                 "closed_external": [],
                 "closed_internal": [],
                 "closed_bots": [],
+                "opened_issues": [],
+                "opened_prs": [],
+                "opened_issues_external": [],
+                "opened_prs_external": [],
+                "opened_issues_internal": [],
+                "opened_prs_internal": [],
+                "opened_issues_bots": [],
+                "opened_prs_bots": [],
+                "opened": [],
+                "opened_external": [],
+                "opened_internal": [],
+                "opened_bots": [],
                 "open_bugs": [],
             }
         projects[name]["dates"].append(row.snapshot_date.isoformat())
@@ -588,6 +623,24 @@ async def trends_all_data(
         )
         projects[name]["closed_bots"].append(
             row.closed_issues_bots + row.closed_prs_bots
+        )
+        projects[name]["opened_issues"].append(row.opened_issues)
+        projects[name]["opened_prs"].append(row.opened_prs)
+        projects[name]["opened_issues_external"].append(row.opened_issues_external)
+        projects[name]["opened_prs_external"].append(row.opened_prs_external)
+        projects[name]["opened_issues_internal"].append(row.opened_issues_internal)
+        projects[name]["opened_prs_internal"].append(row.opened_prs_internal)
+        projects[name]["opened_issues_bots"].append(row.opened_issues_bots)
+        projects[name]["opened_prs_bots"].append(row.opened_prs_bots)
+        projects[name]["opened"].append(row.opened_issues + row.opened_prs)
+        projects[name]["opened_external"].append(
+            row.opened_issues_external + row.opened_prs_external
+        )
+        projects[name]["opened_internal"].append(
+            row.opened_issues_internal + row.opened_prs_internal
+        )
+        projects[name]["opened_bots"].append(
+            row.opened_issues_bots + row.opened_prs_bots
         )
         projects[name]["open_bugs"].append(row.open_bugs)
 

@@ -88,6 +88,14 @@ class TestComputeSnapshotCounts:
             "closed_prs_internal": 0,
             "closed_issues_bots": 0,
             "closed_prs_bots": 0,
+            "opened_issues": 0,
+            "opened_prs": 0,
+            "opened_issues_external": 0,
+            "opened_issues_internal": 0,
+            "opened_prs_external": 0,
+            "opened_prs_internal": 0,
+            "opened_issues_bots": 0,
+            "opened_prs_bots": 0,
         }
 
     def test_counts_open_issues(self) -> None:
@@ -232,6 +240,57 @@ class TestComputeSnapshotCounts:
 
         assert result_today["closed_issues"] == 0
         assert result_yesterday["closed_issues"] == 1
+
+    def test_opened_counts_today_only(self) -> None:
+        """Issue created today -> opened_issues == 1; created earlier -> 0."""
+        issues = [
+            _issue("open", created_days_ago=0),
+            _issue("open", created_days_ago=5),
+        ]
+
+        result = compute_snapshot_counts(issues=issues, maintainers=set(), today=_TODAY)
+
+        assert result["opened_issues"] == 1
+
+    def test_opened_counts_same_day_close_in_both_series(self) -> None:
+        """An issue opened and closed today appears in opened and closed."""
+        issues = [_issue("closed", created_days_ago=0, closed_days_ago=0)]
+
+        result = compute_snapshot_counts(issues=issues, maintainers=set(), today=_TODAY)
+
+        assert result["opened_issues"] == 1
+        assert result["closed_issues"] == 1
+
+    def test_opened_classifies_author_groups(self) -> None:
+        """Opened counts split internal/bots/external like closed counts."""
+        issues = [
+            _issue("open", created_days_ago=0, author="maintainer1"),
+            _issue(
+                "open",
+                created_days_ago=0,
+                author="renovate[bot]",
+                author_is_bot=True,
+            ),
+            _issue("open", created_days_ago=0, author="user1"),
+        ]
+
+        result = compute_snapshot_counts(
+            issues=issues, maintainers={"maintainer1"}, today=_TODAY
+        )
+
+        assert result["opened_issues"] == 3
+        assert result["opened_issues_internal"] == 1
+        assert result["opened_issues_bots"] == 1
+        assert result["opened_issues_external"] == 1
+
+    def test_opened_counts_prs(self) -> None:
+        """PRs opened today -> opened_prs == 1, without touching issues."""
+        issues = [_issue("open", issue_type="pull_request", created_days_ago=0)]
+
+        result = compute_snapshot_counts(issues=issues, maintainers=set(), today=_TODAY)
+
+        assert result["opened_prs"] == 1
+        assert result["opened_issues"] == 0
 
     def test_closed_issues_exact_day(self) -> None:
         """Only issues closed on the exact snapshot day are counted."""

@@ -133,6 +133,14 @@ def compute_snapshot_counts(
         "closed_prs_internal": 0,
         "closed_issues_bots": 0,
         "closed_prs_bots": 0,
+        "opened_issues": 0,
+        "opened_prs": 0,
+        "opened_issues_external": 0,
+        "opened_issues_internal": 0,
+        "opened_prs_external": 0,
+        "opened_prs_internal": 0,
+        "opened_issues_bots": 0,
+        "opened_prs_bots": 0,
     }
 
     date_buckets: dict[str, list[datetime]] = {
@@ -157,6 +165,21 @@ def compute_snapshot_counts(
         )
         created_at = issue.get("created_at")
         closed_at = issue.get("closed_at")
+
+        # Count items opened exactly on this snapshot day, independent of
+        # current state: an item opened and closed the same day belongs in
+        # both the opened and closed series.
+        if (
+            created_at is not None
+            and _normalize_datetime(created_at, today_dt).date() == today
+        ):
+            _increment_counts(
+                counts,
+                issue_type=issue["issue_type"],
+                is_internal=is_internal,
+                is_bot=is_bot,
+                prefix="opened",
+            )
 
         if issue["state"] in ("open",):
             created_dt = _normalize_datetime(created_at, today_dt)

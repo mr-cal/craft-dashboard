@@ -76,6 +76,14 @@ _SNAPSHOT_METRIC_FIELDS = (
     "closed_prs_external",
     "closed_prs_internal",
     "closed_prs_bots",
+    "opened_issues",
+    "opened_prs",
+    "opened_issues_external",
+    "opened_issues_internal",
+    "opened_issues_bots",
+    "opened_prs_external",
+    "opened_prs_internal",
+    "opened_prs_bots",
 )
 
 #: Number of daily snapshots to accumulate in memory before upserting and
@@ -197,6 +205,8 @@ def compute_snapshot_for_date(
     open_prs_on_date: list[Issue] = []
     closed_issues_on_date: list[Issue] = []
     closed_prs_on_date: list[Issue] = []
+    opened_issues_on_date: list[Issue] = []
+    opened_prs_on_date: list[Issue] = []
     age_buckets = _make_age_buckets()
 
     for issue in issues:
@@ -219,6 +229,15 @@ def compute_snapshot_for_date(
             elif issue.issue_type == "pull_request":
                 closed_prs_on_date.append(issue)
 
+        # Count items opened exactly on this date, independent of their
+        # state on the date: an item opened and closed the same day belongs
+        # in both the opened and closed series.
+        if created == snapshot_date:
+            if issue.issue_type == "issue":
+                opened_issues_on_date.append(issue)
+            elif issue.issue_type == "pull_request":
+                opened_prs_on_date.append(issue)
+
     open_issues_external, open_issues_internal, open_issues_bots = _count_author_groups(
         open_issues_on_date
     )
@@ -230,6 +249,12 @@ def compute_snapshot_for_date(
     )
     closed_prs_external, closed_prs_internal, closed_prs_bots = _count_author_groups(
         closed_prs_on_date
+    )
+    opened_issues_external, opened_issues_internal, opened_issues_bots = (
+        _count_author_groups(opened_issues_on_date)
+    )
+    opened_prs_external, opened_prs_internal, opened_prs_bots = _count_author_groups(
+        opened_prs_on_date
     )
     open_bugs = sum(
         1
@@ -256,6 +281,14 @@ def compute_snapshot_for_date(
         "closed_prs_external": closed_prs_external,
         "closed_prs_internal": closed_prs_internal,
         "closed_prs_bots": closed_prs_bots,
+        "opened_issues": len(opened_issues_on_date),
+        "opened_prs": len(opened_prs_on_date),
+        "opened_issues_external": opened_issues_external,
+        "opened_issues_internal": opened_issues_internal,
+        "opened_issues_bots": opened_issues_bots,
+        "opened_prs_external": opened_prs_external,
+        "opened_prs_internal": opened_prs_internal,
+        "opened_prs_bots": opened_prs_bots,
     }
 
 

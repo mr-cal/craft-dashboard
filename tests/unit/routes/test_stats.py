@@ -112,7 +112,7 @@ class TestStatsRoutes:
             in response.text
         )
         assert (
-            'aria-label="Bar chart showing issues closed per week for selected projects"'
+            'aria-label="Line chart showing issues opened and closed per week for selected projects; solid lines are closed, dashed lines are opened"'
             in response.text
         )
         assert 'id="snapshot-table"' in response.text

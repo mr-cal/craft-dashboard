@@ -61,6 +61,16 @@ class Snapshot(Base):
     closed_issues_bots: Mapped[int] = mapped_column(Integer, default=0)
     closed_prs_bots: Mapped[int] = mapped_column(Integer, default=0)
 
+    # Opened counts (items created on the snapshot date)
+    opened_issues: Mapped[int] = mapped_column(Integer, default=0)
+    opened_prs: Mapped[int] = mapped_column(Integer, default=0)
+    opened_issues_external: Mapped[int] = mapped_column(Integer, default=0)
+    opened_issues_internal: Mapped[int] = mapped_column(Integer, default=0)
+    opened_prs_external: Mapped[int] = mapped_column(Integer, default=0)
+    opened_prs_internal: Mapped[int] = mapped_column(Integer, default=0)
+    opened_issues_bots: Mapped[int] = mapped_column(Integer, default=0)
+    opened_prs_bots: Mapped[int] = mapped_column(Integer, default=0)
+
     @property
     def median_issue_age_external(self) -> int:
         """Alias for nm_median_issue_age (non-maintainer = external)."""

@@ -35,6 +35,14 @@ _ZERO_COUNTS = {
     "closed_prs_internal": 0,
     "closed_issues_bots": 0,
     "closed_prs_bots": 0,
+    "opened_issues": 0,
+    "opened_prs": 0,
+    "opened_issues_external": 0,
+    "opened_issues_internal": 0,
+    "opened_prs_external": 0,
+    "opened_prs_internal": 0,
+    "opened_issues_bots": 0,
+    "opened_prs_bots": 0,
 }
 
 
