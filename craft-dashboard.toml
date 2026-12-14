@@ -1,9 +1,10 @@
 craft-applications = [
+    "bincraft",
     "charmcraft",
+    "debcraft",
     "imagecraft",
     "rockcraft",
     "snapcraft",
-    "debcraft",
 ]
 
 craft-libraries = [
@@ -18,31 +19,32 @@ craft-libraries = [
 ]
 
 craft-other = [
-    "snapcraft-rocks",
     "craft-actions",
+    "craft-artifacts",
     "fetch-service",
+    "snapcraft-rocks",
     "starbase",
     "starflow",
-    "craft-artifacts",
 ]
 
 craft-projects = [
+    "bincraft",
     "charmcraft",
-    "imagecraft",
-    "rockcraft",
-    "snapcraft",
-    "debcraft",
+    "craft-actions",
     "craft-application",
     "craft-archives",
+    "craft-artifacts",
     "craft-cli",
     "craft-grammar",
     "craft-parts",
     "craft-platforms",
     "craft-providers",
     "craft-store",
-    "craft-actions",
-    "craft-artifacts",
+    "debcraft",
     "fetch-service",
+    "imagecraft",
+    "rockcraft",
+    "snapcraft",
     "snapcraft-rocks",
     "starbase",
     "starflow",
@@ -124,6 +126,7 @@ bots = [
 
 # filter renovate dependency dashboards
 [issues.filter]
+bincraft = [1]
 charmcraft = [947]
 craft-actions = [3]
 craft-application = [1]
@@ -151,12 +154,14 @@ rockcraft = "1.15"
 
 # Initial release or repository start dates for unreleased projects (or projects
 # without a GitHub release tag) to measure release cadence from their inception.
+# bincraft's repository was created on 2026-05-26T20:43:14Z; it has no releases yet.
 # debcraft's initial commit excluding starbase landed on 2025-06-02T10:36:08-03:00.
 # craft-actions latest git tag v0.1.1 was on 2026-07-10T19:29:33Z.
 # fetch-service latest git tag 0.17.1 was on 2026-09-16T13:15:57Z.
 # craft-artifacts initial commit was on 2023-01-20T00:03:09Z.
 # starflow initial commit was on 2024-09-19T14:59:42Z.
 [initial-release-dates]
+bincraft = "2026-05-26T20:43:14Z"
 debcraft = "2025-06-02T10:36:08-03:00"
 craft-actions = "2026-07-10T19:29:33Z"
 fetch-service = "2026-09-16T13:15:57Z"
