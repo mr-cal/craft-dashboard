@@ -33,9 +33,11 @@ def include_object(_object, name, type_, reflected, _compare_to):  # noqa: ANN00
     return True
 
 
-# Use synchronous URL for migrations (replace asyncpg with psycopg2)
+# Use synchronous URL for migrations. The driver is named explicitly: since
+# SQLAlchemy 2.1 a bare postgresql:// resolves to psycopg (v3), which this
+# project does not ship; migrations run against psycopg2.
 database_url = os.environ.get("DATABASE_URL", "postgresql://localhost/craft_dashboard")
-sync_url = database_url.replace("+asyncpg", "")
+sync_url = database_url.replace("+asyncpg", "+psycopg2")
 
 
 def run_migrations_offline() -> None:
