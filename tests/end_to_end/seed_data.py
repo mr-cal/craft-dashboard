@@ -485,6 +485,35 @@ def generate_seed_sql() -> str:
         "WHERE project.name = 'rockcraft' AND from_issue.external_id = '2001';"
     )
 
+    # Give issue 2001 a rich Markdown body so the detail page exercises the
+    # marked + DOMPurify pipeline. The inline script and event handler must be
+    # stripped by the sanitizer; the structural Markdown must survive.
+    # The /e2e/seed endpoint splits statements on newlines, so the body is
+    # encoded as a single-line E'' literal with escaped newlines.
+    markdown_body = (
+        "## Build summary\n\n"
+        "Run `craft init` before anything else.\n\n"
+        "| Stage | Status |\n"
+        "|-------|--------|\n"
+        "| build | pass |\n"
+        "| test | pass |\n\n"
+        "```bash\n"
+        "craft init my-snap\n"
+        "```\n\n"
+        "See [the docs](https://snapcraft.io/docs) for details.\n\n"
+        "<script>window.__e2ePwned = true;</script>\n\n"
+        '<img src="x" onerror="window.__e2eOnerror = true">\n'
+    )
+    encoded_body = (
+        markdown_body.replace("\\", "\\\\").replace("'", "''").replace("\n", "\\n")
+    )
+    stmts.append(
+        "UPDATE issues SET body = "
+        f"E'{encoded_body}' "
+        "WHERE project_id = (SELECT id FROM projects WHERE name = 'rockcraft') "
+        "AND external_id = '2001';"
+    )
+
     for forum_name in FORUMS:
         for topic in _make_forum_topics(forum_name):
             cols = ", ".join(topic.keys())
