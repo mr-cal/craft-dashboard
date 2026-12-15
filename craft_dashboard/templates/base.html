@@ -17,6 +17,8 @@
         var prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
         var useDarkTheme = storedTheme === "dark" || (!storedTheme && prefersDark);
         document.documentElement.classList.toggle("is-dark-theme", useDarkTheme);
+        // Vanilla's .is-dark scope swaps its whole CSS-variable palette.
+        document.documentElement.classList.toggle("is-dark", useDarkTheme);
         document.documentElement.dataset.theme = useDarkTheme ? "dark" : "light";
         // Dark Reader's detector only honours a strict value; a list such as
         // "light dark" reads as "no declared theme".
@@ -43,7 +45,7 @@
     ></script>
     {% block head %}{% endblock %}
   </head>
-  <body class="is-paper">
+  <body>
     <header id="navigation" class="p-navigation is-dark" role="banner">
       <div class="p-navigation__row--25-75">
         <div class="p-navigation__banner">
@@ -152,6 +154,7 @@
         function applyTheme(theme) {
           var isDarkTheme = theme === "dark";
           root.classList.toggle("is-dark-theme", isDarkTheme);
+          root.classList.toggle("is-dark", isDarkTheme);
           root.dataset.theme = theme;
           syncThemeMetas(isDarkTheme);
           if (!themeToggle) {

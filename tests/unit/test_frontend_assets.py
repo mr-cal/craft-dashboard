@@ -39,8 +39,19 @@ class TestFrontendAssets:
         assert "html.is-dark-theme select" in contents
         assert "html.is-dark-theme a" in contents
         assert "html.is-dark-theme h1" in contents
-        assert "--vf-color-text-default: var(--app-text);" in contents
-        assert "--vf-color-text-muted: var(--app-text-muted);" in contents
         assert "html.is-dark-theme .u-text--muted" in contents
         assert "html.is-dark-theme .related-work-indicator" in contents
         assert "html.is-dark-theme .p-link--soft" in contents
+
+    def test_custom_css_does_not_remap_vanilla_variables(self) -> None:
+        """Dark mode comes from Vanilla's own .is-dark palette.
+
+        Remapping --vf-color-* variables by hand duplicates the upstream
+        palette and drifts from it; the app only defines its own --app-*
+        tokens on top of Vanilla's values.
+        """
+        contents = (ROOT / "craft_dashboard/static/css/custom.css").read_text()
+
+        assert "--vf-color-" not in contents
+        assert "prefers-color-scheme" not in contents
+        assert "is-paper" not in contents

@@ -27,104 +27,34 @@ html {
 
 html.is-dark-theme {
   color-scheme: dark;
-  --app-background: #13161b;
-  --app-surface: #1b1f27;
-  --app-surface-muted: #232834;
+  /* Mirrors Vanilla's .is-dark palette so custom surfaces sit on the same
+     grays as the Vanilla components around them: background-default #262626,
+     alt #202020, inputs #2f2f2f, hover #313131, active #373737, borders
+     rgba(255,255,255,0.2/0.1). --app-surface-muted has no Vanilla counterpart
+     and sits between alt and inputs. */
+  --app-background: #262626;
+  --app-surface: #202020;
+  --app-surface-muted: #2b2b2b;
   --app-text: #f3f3f3;
   --app-text-muted: #c7c7c7;
-  --app-border: #4b5563;
-  --app-border-strong: #3c4657;
-  --app-filter-background: #1b1f27;
-  --app-sort-active: #22344f;
-  --app-row-hover: #252b36;
-  --app-chip-background: #394150;
+  --app-border: rgba(255, 255, 255, 0.2);
+  --app-border-strong: rgba(255, 255, 255, 0.1);
+  --app-filter-background: #202020;
+  --app-sort-active: #373737;
+  --app-row-hover: #313131;
+  --app-chip-background: #313131;
   --app-chip-text: #f5f5f5;
   --app-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
   --app-score-high: #ff6b7a;
   --app-score-medium: #ffd166;
   --app-score-low: #6ddf8d;
-  --app-action-background: #596273;
-  --app-tooltip-background: #0f131a;
+  --app-action-background: #595959;
+  --app-tooltip-background: #111111;
   --app-tooltip-text: #fff;
   --app-toast-error-bg: #da3450;
   --app-toast-success-bg: #22a746;
   --app-toast-info-bg: #4788f0;
   --app-toast-text: #fff;
-
-  /* Remap Vanilla Framework color variables to dark theme equivalents */
-  --vf-color-text-default: var(--app-text);
-  --vf-color-text-muted: var(--app-text-muted);
-  --vf-color-text-inactive: var(--app-text-muted);
-  --vf-color-link-default: #cfe8ff;
-  --vf-color-border-default: var(--app-border);
-  --vf-color-border-low-contrast: var(--app-border-strong);
-  --vf-color-background-default: var(--app-background);
-  --vf-color-background-alt: var(--app-surface);
-  --vf-color-background-inputs: var(--app-surface);
-}
-
-/*
- * Mirror dark-theme variables via media query so Dark Reader (and browsers)
- * recognise native dark-mode support and don't apply a second transformation.
- * Guarded by :not([data-theme="light"]) so an explicit user preference wins.
- */
-@media (prefers-color-scheme: dark) {
-  html:not([data-theme="light"]) {
-    color-scheme: dark;
-    --app-background: #13161b;
-    --app-surface: #1b1f27;
-    --app-surface-muted: #232834;
-    --app-text: #f3f3f3;
-    --app-text-muted: #c7c7c7;
-    --app-border: #4b5563;
-    --app-border-strong: #3c4657;
-    --app-filter-background: #1b1f27;
-    --app-sort-active: #22344f;
-    --app-row-hover: #252b36;
-    --app-chip-background: #394150;
-    --app-chip-text: #f5f5f5;
-    --app-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
-    --app-score-high: #ff6b7a;
-    --app-score-medium: #ffd166;
-    --app-score-low: #6ddf8d;
-    --app-action-background: #596273;
-    --app-tooltip-background: #0f131a;
-    --app-tooltip-text: #fff;
-    --app-toast-error-bg: #da3450;
-    --app-toast-success-bg: #22a746;
-    --app-toast-info-bg: #4788f0;
-    --app-toast-text: #fff;
-
-    /* Remap Vanilla Framework color variables to dark theme equivalents */
-    --vf-color-text-default: var(--app-text);
-    --vf-color-text-muted: var(--app-text-muted);
-    --vf-color-text-inactive: var(--app-text-muted);
-    --vf-color-link-default: #cfe8ff;
-    --vf-color-border-default: var(--app-border);
-    --vf-color-border-low-contrast: var(--app-border-strong);
-    --vf-color-background-default: var(--app-background);
-    --vf-color-background-alt: var(--app-surface);
-    --vf-color-background-inputs: var(--app-surface);
-  }
-
-  /* Link colour is hardcoded, not a CSS variable — override explicitly */
-  html:not([data-theme="light"]) a {
-    color: #cfe8ff;
-  }
-
-  html:not([data-theme="light"]) .u-text--muted,
-  html:not([data-theme="light"]) .p-text--muted,
-  html:not([data-theme="light"]) .related-work-indicator {
-    color: var(--app-text-muted) !important;
-  }
-
-  html:not([data-theme="light"]) .p-link--soft {
-    color: var(--app-text);
-  }
-
-  html:not([data-theme="light"]) .p-link--soft:hover {
-    color: #cfe8ff;
-  }
 }
 
 html.is-dark-theme .u-text--muted,
@@ -186,8 +116,7 @@ html.is-dark-theme .p-tabs__link.is-active {
 }
 
 html,
-body,
-body.is-paper {
+body {
   background: var(--app-background);
   color: var(--app-text);
 }
