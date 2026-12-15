@@ -89,8 +89,30 @@ class TestDependenciesPage:
         """The dependencies data API should return data."""
         resp = requests.get(f"{seeded_url}/stats/dependencies/data", timeout=10)
         assert resp.status_code == 200
-        data = resp.json()
-        assert isinstance(data, (list, dict))
+
+    def test_dependencies_page_renders_sections(self, seeded_url: str) -> None:
+        """The per-application sections must actually render in the browser.
+
+        A plain HTTP 200 does not execute deps.js: a runtime error in the
+        render path is swallowed by the script's own catch and shown as an
+        error notification instead of the tables.
+        """
+        script = make_script("""\
+    await page.goto(`${BASE}/stats/dependencies`, {waitUntil: 'networkidle0', timeout: 30000});
+
+    const state = await page.evaluate(() => {
+      const sections = document.querySelectorAll('#libs-and-apps-table .row--25-75');
+      const error = document.querySelector('#libs-and-apps-table .p-notification--negative');
+      return {sectionCount: sections.length, hasError: error !== null};
+    });
+
+    console.log(JSON.stringify(state));
+""")
+        result = run_puppeteer(script, base_url=seeded_url, timeout=30)
+        assert not result["hasError"], (
+            "deps.js failed to render (error notification shown)"
+        )
+        assert result["sectionCount"] > 0, "No per-application sections rendered"
 
 
 class TestErrorPages:

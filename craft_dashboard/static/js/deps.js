@@ -54,7 +54,7 @@ function compareBranches(a, b) {
   return compareTuples(versionTuple(b), versionTuple(a));
 }
 
-function buildBranchTable(branches, libs) {
+function buildBranchTable(branches, libs, apps) {
   const table = document.createElement("table");
 
   const thead = document.createElement("thead");
@@ -81,7 +81,7 @@ function buildBranchTable(branches, libs) {
     for (const lib of libs) {
       const td = document.createElement("td");
       td.className = "u-align--right";
-      const depInfo = deps.apps[key]?.[lib];
+      const depInfo = apps[key]?.[lib];
       if (depInfo) {
         if (depInfo.version !== undefined) {
           if (depInfo.outdated) {
@@ -155,7 +155,7 @@ function renderSections(deps) {
     main.className = "col";
     const container = document.createElement("div");
     container.className = "u-table-container";
-    container.appendChild(buildBranchTable(branches, deps.libs));
+    container.appendChild(buildBranchTable(branches, deps.libs, deps.apps));
     main.appendChild(container);
 
     section.append(aside, main);
