@@ -9,7 +9,7 @@ mean arbitrary script execution on the dashboard.
 |---|---|---|---|
 | `chart.umd.min.js` | Chart.js | 4.4.9 | `https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js` |
 | `marked.min.js` | marked | 15.0.12 | `https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js` |
-| `purify.min.js` | DOMPurify | 3.2.6 | `https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js` |
+| `purify.min.js` | DOMPurify | 3.5.1 | `https://cdn.jsdelivr.net/npm/dompurify@3.5.1/dist/purify.min.js` |
 
 To upgrade, download the new pinned URL over the existing file and update the
 version in this table.
