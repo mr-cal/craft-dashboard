@@ -5,13 +5,14 @@ from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.exceptions import HTTPException
 
 from craft_dashboard.dependencies import get_config, get_db_session
 from craft_dashboard.models.dependency import Dependency
 from craft_dashboard.models.project import Project
+from craft_dashboard.models.project_branch import ProjectBranch
 from craft_dashboard.models.release import Release
 from craft_dashboard.models.snapshot import Snapshot
 from craft_dashboard.services.dashboard_service import DashboardService
@@ -135,6 +136,21 @@ async def dependencies_data(
     config = get_config(request)
     libs = sorted(config.craft_libraries)
 
+    # Branches explicitly marked inactive by the releases reconciliation are
+    # deleted on GitHub; a missing registry row means the first pass has not
+    # run yet, so the branch stays visible.
+    inactive_branches = {
+        (row.project_name, row.branch)
+        for row in await session.execute(
+            select(
+                Project.name.label("project_name"),
+                ProjectBranch.name.label("branch"),
+            )
+            .join(Project, ProjectBranch.project_id == Project.id)
+            .where(ProjectBranch.is_active.is_(False))
+        )
+    }
+
     result = await session.execute(
         select(
             Project.name.label("project_name"),
@@ -155,6 +171,8 @@ async def dependencies_data(
     apps: dict = {}
     for row in result:
         if row.dependency_name not in libs:
+            continue
+        if (row.project_name, row.branch) in inactive_branches:
             continue
 
         key = f"{row.project_name}/{row.branch}"
@@ -215,8 +233,19 @@ async def releases_page(
             Release.metadata_,
         )
         .join(Project, Release.project_id == Project.id)
+        .outerjoin(
+            ProjectBranch,
+            and_(
+                ProjectBranch.project_id == Release.project_id,
+                ProjectBranch.name == Release.branch,
+            ),
+        )
         .join(hotfix_latest, Release.id == hotfix_latest.c.id)
         .where(Release.branch.like("hotfix/%"))
+        # A branch explicitly marked inactive was deleted on GitHub; a
+        # missing registry row means the first reconciliation pass has not
+        # run yet, so the branch stays visible.
+        .where(or_(ProjectBranch.name.is_(None), ProjectBranch.is_active.is_(True)))
         .order_by(Project.name, Release.branch)
     )
 

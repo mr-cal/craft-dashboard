@@ -866,6 +866,10 @@ class GitHubCollector:
             "  %s/%s: tracking branches: %s", self.org, repo_name, branches_to_track
         )
 
+        # Record which branches exist on GitHub right now; branches deleted
+        # upstream stop being shown and stop being fetched for dependencies.
+        await release_store.reconcile_branches(session, project_id, branches_to_track)
+
         count = 0
         for branch_name in branches_to_track:
             best_tag = select_best_tag(branch_name, list(all_releases))

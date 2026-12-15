@@ -13,6 +13,7 @@ from craft_dashboard.dependencies import get_db_session
 from craft_dashboard.models.dependency import Dependency
 from craft_dashboard.models.llm_evaluation import LLMEvaluation
 from craft_dashboard.models.project import Project
+from craft_dashboard.models.project_branch import ProjectBranch
 from craft_dashboard.models.release import Release
 from craft_dashboard.routes.stats import dependencies_data
 from fastapi import FastAPI
@@ -118,6 +119,43 @@ class TestDependenciesData:
         test_db_session.add(_dependency(project.id))
         await test_db_session.commit()
 
+    def test_deps_data_excludes_inactive_branch(
+        self, test_client: TestClient, test_db_session: AsyncSession
+    ) -> None:
+        async def _seed() -> None:
+            project = _project("snapcraft")
+            test_db_session.add(project)
+            await test_db_session.flush()
+            now = datetime.now(tz=UTC)
+            test_db_session.add_all(
+                [
+                    _dependency(project.id, branch="main"),
+                    _dependency(project.id, branch="hotfix/9.2"),
+                    ProjectBranch(
+                        project_id=project.id,
+                        name="main",
+                        is_active=True,
+                        last_seen=now,
+                    ),
+                    ProjectBranch(
+                        project_id=project.id,
+                        name="hotfix/9.2",
+                        is_active=False,
+                        last_seen=now,
+                    ),
+                ]
+            )
+            await test_db_session.commit()
+
+        asyncio.get_event_loop().run_until_complete(_seed())
+
+        response = test_client.get("/stats/dependencies/data")
+
+        assert response.status_code == 200
+        apps = response.json()["apps"]
+        assert "snapcraft/main" in apps
+        assert "snapcraft/hotfix/9.2" not in apps
+
     def test_deps_data_structure(
         self, test_client: TestClient, seeded_dependency: None
     ) -> None:
@@ -221,10 +259,14 @@ class TestDependenciesData:
     async def test_deps_query_filters_to_configured_libraries(self) -> None:
         class RecordingSession:
             def __init__(self) -> None:
-                self.statement = None
+                self.statements = []
 
             async def execute(self, statement):
-                self.statement = statement
+                self.statements.append(statement)
+                descriptions = getattr(statement, "column_descriptions", None) or []
+                if any(d["entity"] is ProjectBranch for d in descriptions):
+                    # Registry query: no branches marked inactive.
+                    return []
                 return [
                     SimpleNamespace(
                         project_name="snapcraft",
@@ -262,7 +304,7 @@ class TestDependenciesData:
         response = await dependencies_data(request, session)
 
         compiled = str(
-            session.statement.compile(compile_kwargs={"literal_binds": True})
+            session.statements[-1].compile(compile_kwargs={"literal_binds": True})
         )
         assert (
             "dependencies.dependency_name IN ('craft-parts', 'craft-providers')"
@@ -369,6 +411,49 @@ class TestHotfixesSection:
         assert response.status_code == 200
         assert "4.0.1" in response.text
         assert "4.1.2" in response.text
+
+    def test_hotfixes_excludes_deleted_branch(
+        self, test_client: TestClient, test_db_session: AsyncSession
+    ) -> None:
+        async def _seed() -> None:
+            project = _project("charmcraft")
+            test_db_session.add(project)
+            await test_db_session.flush()
+            now = datetime.now(tz=UTC)
+            test_db_session.add(
+                _release(project.id, branch="hotfix/4.0", version="4.0.1")
+            )
+            test_db_session.add(
+                _release(project.id, branch="hotfix/4.1", version="4.1.2")
+            )
+            test_db_session.add(
+                ProjectBranch(
+                    project_id=project.id,
+                    name="hotfix/4.0",
+                    is_active=True,
+                    last_seen=now,
+                )
+            )
+            test_db_session.add(
+                ProjectBranch(
+                    project_id=project.id,
+                    name="hotfix/4.1",
+                    is_active=False,
+                    last_seen=now,
+                )
+            )
+            await test_db_session.commit()
+
+        asyncio.get_event_loop().run_until_complete(_seed())
+
+        response = test_client.get("/stats/releases")
+
+        assert response.status_code == 200
+        # The cadence table still shows charmcraft's latest release (from the
+        # deleted branch's tag); the deletion only removes the Hotfixes row.
+        hotfixes_html = response.text.split("<h3>Hotfixes</h3>", 1)[1]
+        assert "4.0.1" in hotfixes_html
+        assert "4.1.2" not in hotfixes_html
 
     def test_hotfixes_includes_non_application_projects(
         self, test_client: TestClient, test_db_session: AsyncSession

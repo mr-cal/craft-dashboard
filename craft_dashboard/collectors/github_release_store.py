@@ -1,6 +1,6 @@
 """Database writes backing GitHub release collection."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -68,3 +68,62 @@ async def update_release_metadata(
         .where(Release.project_id == project_id, Release.branch == branch)
         .values(metadata_=metadata)
     )
+
+
+async def reconcile_branches(
+    session: AsyncSession,
+    project_id: int,
+    branches_to_track: list[str],
+) -> None:
+    """Record which tracked branches exist on GitHub as of this pass.
+
+    Branches seen this pass are marked active. Previously tracked branches
+    missing from GitHub are marked inactive and their dependency rows are
+    deleted — dependency data is derived and re-collected if the branch
+    returns. Release rows are deliberately kept: releases belong to tags,
+    which survive branch deletion, so the history stays accurate.
+
+    Stages changes on the session; the release phase's commit covers them.
+    """
+    from sqlalchemy import delete, update  # noqa: PLC0415
+    from sqlalchemy.dialects.postgresql import insert  # noqa: PLC0415
+
+    from craft_dashboard.models.dependency import Dependency  # noqa: PLC0415
+    from craft_dashboard.models.project_branch import ProjectBranch  # noqa: PLC0415
+
+    now = datetime.now(UTC)
+    seen = set(branches_to_track)
+
+    for branch in branches_to_track:
+        stmt = insert(ProjectBranch).values(
+            project_id=project_id,
+            name=branch,
+            is_active=True,
+            last_seen=now,
+        )
+        stmt = stmt.on_conflict_do_update(
+            index_elements=["project_id", "name"],
+            set_={"is_active": True, "last_seen": stmt.excluded.last_seen},
+        )
+        await session.execute(stmt)
+
+    existing = set(
+        await session.scalars(
+            sa.select(ProjectBranch.name).where(ProjectBranch.project_id == project_id)
+        )
+    )
+    for branch in existing - seen:
+        await session.execute(
+            update(ProjectBranch)
+            .where(
+                ProjectBranch.project_id == project_id,
+                ProjectBranch.name == branch,
+            )
+            .values(is_active=False)
+        )
+        await session.execute(
+            delete(Dependency).where(
+                Dependency.project_id == project_id,
+                Dependency.branch == branch,
+            )
+        )

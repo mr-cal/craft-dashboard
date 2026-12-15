@@ -1622,8 +1622,12 @@ class TestCollectReleasesGraphQLPath:
         )
 
         session = AsyncMock()
+        # Two leading Nones: reconcile_branches upserts one registry row per
+        # tracked branch before the release loop runs.
         session.execute = AsyncMock(
             side_effect=[
+                None,
+                None,
                 None,
                 self._make_metadata_result(),
                 None,
@@ -1651,9 +1655,11 @@ class TestCollectReleasesGraphQLPath:
         ]
         session.commit.assert_awaited_once()
 
-        assert len(statements) == 2
+        # Two registry upserts from reconcile_branches, then two release
+        # upserts (main, hotfix/4.3).
+        assert len(statements) == 4
 
-        main_values = statements[0].values_kwargs
+        main_values = statements[2].values_kwargs
         assert main_values is not None
         assert main_values["project_id"] == 7
         assert main_values["version"] == "4.4.1"
@@ -1662,7 +1668,7 @@ class TestCollectReleasesGraphQLPath:
         assert main_values["is_hotfix"] is False
         assert main_values["metadata_"] == {"prerelease": False, "draft": False}
 
-        hotfix_values = statements[1].values_kwargs
+        hotfix_values = statements[3].values_kwargs
         assert hotfix_values is not None
         assert hotfix_values["project_id"] == 7
         assert hotfix_values["version"] == "4.3.2"
