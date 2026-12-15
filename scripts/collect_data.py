@@ -282,7 +282,8 @@ async def _main(
                 "Cross-project snapshot generated in %s",
                 _format_duration(time.monotonic() - cross_started_at),
             )
-        except Exception:  # noqa: BLE001 - a snapshot failure must not discard collected data
+        # A snapshot failure must not discard collected data
+        except Exception:
             logger.warning(
                 "Failed to generate cross-project snapshot",
                 exc_info=True,
@@ -299,7 +300,8 @@ async def _main(
                         "Reconciled %d previously unresolved issue link(s)",
                         reconciled,
                     )
-        except Exception:  # noqa: BLE001 - reconciliation is best-effort and retried next run
+        # Reconciliation is best-effort and retried next run
+        except Exception:
             logger.warning(
                 "Failed to reconcile unresolved issue links",
                 exc_info=True,

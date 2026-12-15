@@ -144,7 +144,8 @@ async def run_backfill(
                                 build_search_embedding_text(title, body),
                                 dimensions=1024,
                             )
-                        except Exception:  # noqa: BLE001 - skip this issue, continue the backfill
+                        # Skip this issue, continue the backfill
+                        except Exception:
                             logger.warning(
                                 "Skipping issue %d: embedding failed even at the"
                                 " per-row level",

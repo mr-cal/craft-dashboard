@@ -198,7 +198,7 @@ async def _run_semantic_search(
     )
     try:
         query_embedding = await embed_client.embed(query, dimensions=1024)
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.warning("Semantic search embedding failed for query", exc_info=True)
         return []
     finally:
@@ -213,7 +213,7 @@ async def _run_semantic_search(
             limit=top_n,
             similarity_threshold=similarity_threshold,
         )
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.warning("Semantic search query failed", exc_info=True)
         return []
 
@@ -396,7 +396,7 @@ async def issue_list(
     return templates.TemplateResponse(
         request,
         "issues/list.html",
-        cast(dict[str, Any], dict(context)),
+        dict(context),
     )
 
 
@@ -452,7 +452,7 @@ async def issue_table_partial(
     return templates.TemplateResponse(
         request,
         "issues/partials/issue_table.html",
-        cast(dict[str, Any], dict(context)),
+        dict(context),
     )
 
 
@@ -534,7 +534,7 @@ async def issue_detail(
             top_n=settings.related_issues_top_n,
             similarity_threshold=settings.related_issues_similarity_threshold,
         )
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.warning(
             "find_similar_issues failed for issue %s", issue["id"], exc_info=True
         )

@@ -922,7 +922,8 @@ class GitHubCollector:
                     commits_since,
                     best_tag,
                 )
-            except Exception:  # noqa: BLE001 - missing compare data should not abort release collection
+            # Missing compare data should not abort release collection
+            except Exception:
                 logger.warning(
                     "  Could not compute commits for %s@%s",
                     repo_name,

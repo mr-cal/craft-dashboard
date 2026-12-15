@@ -117,7 +117,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
                     len(stuck_runs),
                     [r.id for r in stuck_runs],
                 )
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.warning(
             "Could not check for interrupted collection runs on startup", exc_info=True
         )

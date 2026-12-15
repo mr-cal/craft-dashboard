@@ -55,7 +55,7 @@ types = []
 dev = [
     "coverage[toml]~=7.4",
     "pytest~=8.3",
-    "pytest-asyncio~=0.25",
+    "pytest-asyncio~=1.5",
     "pytest-cov~=7.0",
     "pytest-mock~=3.12",
     "pytest-timeout~=2.3",
@@ -146,7 +146,9 @@ select = [
 ignore = [
     "E501", "D105", "D107", "D203", "D213", "D215",
     "A003", "SIM117", "PLW1641", "COM812", "ISC001", "TRY003",
-    "PLR0912", "PLR0915",
+    # Route handlers and repositories mirror long query/filter parameter
+    # lists by design; splitting them obscures the mapping.
+    "PLR0912", "PLR0915", "PLR0917",
 ]
 
 [tool.ruff.lint.flake8-annotations]

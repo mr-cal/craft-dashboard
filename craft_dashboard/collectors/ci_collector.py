@@ -382,7 +382,8 @@ class CIFailureCollector:
             repo: GHRepository = self.gh.get_repo(f"{self.org}/{project_name}")
             check_run = repo.get_check_run(check_run_id)
             return [a.raw_data for a in check_run.get_annotations()]
-        except Exception:  # noqa: BLE001 - annotations are a best-effort optimization
+        # Annotations are a best-effort optimization
+        except Exception:
             logger.debug(
                 "Could not fetch annotations for job %d (%s)",
                 job.id,

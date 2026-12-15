@@ -252,7 +252,8 @@ class LaunchpadCollector:
 
             try:
                 comments = _fetch_bug_comments(bug)
-            except Exception:  # noqa: BLE001 - a single bug's comments should not abort collection
+            # A single bug's comments should not abort collection
+            except Exception:
                 logger.warning(
                     "Failed to fetch comments for Launchpad bug %s",
                     bug.id,

@@ -54,7 +54,7 @@ _MAX_RUNS_SCANNED = 100_000
 # datetime.min has no tzinfo; comparing it against the timezone-aware
 # last_seen_at values elsewhere would raise, so sorting treats a missing
 # timestamp as "very old" without mixing naive/aware datetimes.
-_NEVER_SEEN = datetime.min.replace(tzinfo=None)
+_NEVER_SEEN = datetime.min.replace(tzinfo=None)  # noqa: DTZ901
 
 
 def branch_class_for(

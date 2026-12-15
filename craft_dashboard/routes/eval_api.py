@@ -593,7 +593,7 @@ async def submit_result(
                 [summary_text, search_text], dimensions=1024
             )
             summary_embedding, search_embedding = embeddings[0], embeddings[1]
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.warning(
                 "Evaluation embedding failed for issue_id %d",
                 payload.issue_id,
@@ -738,7 +738,7 @@ async def _find_related_issues(
     try:
         try:
             query_embedding = await embed_client.embed(query, dimensions=1024)
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.warning(
                 "Related-issues embedding failed for query",
                 exc_info=True,

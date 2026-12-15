@@ -89,7 +89,8 @@ def _get_dep_branches(
                 latest_per_major[major] = (ver, branch_name)
 
         branches += sorted(b for _, b in latest_per_major.values())
-    except Exception:  # noqa: BLE001 - one project's branch listing must not abort the run
+    # One project's branch listing must not abort the run
+    except Exception:
         logger.warning("Could not list branches for %s", project_name, exc_info=True)
     return branches
 
@@ -189,7 +190,8 @@ async def _collect_project_dependencies(
         )
     except RateLimitError:
         raise
-    except Exception:  # noqa: BLE001 - per-project isolation; other projects still collect
+    # Per-project isolation; other projects still collect
+    except Exception:
         logger.warning(
             "Failed to collect dependencies for %s",
             project_name,
@@ -230,7 +232,8 @@ async def _collect_project_releases(
         )
     except RateLimitError:
         raise
-    except Exception:  # noqa: BLE001 - per-project isolation; other projects still collect
+    # Per-project isolation; other projects still collect
+    except Exception:
         logger.warning(
             "Failed to collect releases for %s",
             project_name,
@@ -281,7 +284,8 @@ async def _collect_project_ci(
         )
     except RateLimitError:
         raise
-    except Exception:  # noqa: BLE001 - per-project isolation; other projects still collect
+    # Per-project isolation; other projects still collect
+    except Exception:
         logger.warning(
             "Failed to collect CI failures for %s",
             project_name,

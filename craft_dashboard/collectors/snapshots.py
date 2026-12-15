@@ -200,16 +200,17 @@ def compute_snapshot_counts(
                 is_bot=is_bot,
             )
 
-        elif issue["state"] in ("closed", "merged"):
-            # Count issues closed exactly on this snapshot day
-            if _normalize_datetime(closed_at, today_dt).date() == today:
-                _increment_counts(
-                    counts,
-                    issue_type=issue["issue_type"],
-                    is_internal=is_internal,
-                    is_bot=is_bot,
-                    prefix="closed",
-                )
+        # Count issues closed exactly on this snapshot day
+        elif issue["state"] in ("closed", "merged") and (
+            _normalize_datetime(closed_at, today_dt).date() == today
+        ):
+            _increment_counts(
+                counts,
+                issue_type=issue["issue_type"],
+                is_internal=is_internal,
+                is_bot=is_bot,
+                prefix="closed",
+            )
 
     median_sources = {
         "median_issue_age": date_buckets["issue_all"],
