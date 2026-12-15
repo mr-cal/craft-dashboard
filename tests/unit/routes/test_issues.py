@@ -232,7 +232,7 @@ class TestIssueList:
 
         assert response.status_code == 200
         assert 'id="theme-toggle"' in response.text
-        assert 'localStorage.getItem("theme")' in response.text
+        assert "localStorage.getItem(storageKey)" in response.text
         assert "prefers-color-scheme: dark" in response.text
         assert "is-dark-theme" in response.text
         assert 'style="margin-left: auto;"' in response.text

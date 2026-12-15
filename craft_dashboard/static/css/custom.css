@@ -1,5 +1,5 @@
-:root {
-  color-scheme: light dark;
+html {
+  color-scheme: light;
   --app-background: #f7f7f7;
   --app-surface: #fff;
   --app-surface-muted: #f8f9fa;

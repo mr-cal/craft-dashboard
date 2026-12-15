@@ -4,14 +4,30 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#262626" />
     <title>{% block title %}craft-dashboard{% endblock %}</title>
     <script>
       (function () {
-        var storedTheme = window.localStorage.getItem("theme");
+        var storageKey = "theme";
+        // Blocked storage (e.g. all-cookies mode) must not prevent theming.
+        var storedTheme = null;
+        try {
+          storedTheme = window.localStorage.getItem(storageKey);
+        } catch (error) {}
         var prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
         var useDarkTheme = storedTheme === "dark" || (!storedTheme && prefersDark);
         document.documentElement.classList.toggle("is-dark-theme", useDarkTheme);
         document.documentElement.dataset.theme = useDarkTheme ? "dark" : "light";
+        // Dark Reader's detector only honours a strict value; a list such as
+        // "light dark" reads as "no declared theme".
+        var schemeMeta = document.querySelector('meta[name="color-scheme"]');
+        if (schemeMeta) {
+          schemeMeta.content = useDarkTheme ? "dark" : "light";
+        }
+        var themeColorMeta = document.querySelector('meta[name="theme-color"]');
+        if (themeColorMeta) {
+          themeColorMeta.content = useDarkTheme ? "#13161b" : "#262626";
+        }
       })();
     </script>
     <link
@@ -112,17 +128,32 @@
         var toastContainer = document.getElementById("toast-container");
 
         function getTheme() {
-          var storedTheme = window.localStorage.getItem(storageKey);
+          var storedTheme = null;
+          try {
+            storedTheme = window.localStorage.getItem(storageKey);
+          } catch (error) {}
           if (storedTheme === "dark" || storedTheme === "light") {
             return storedTheme;
           }
           return systemPreference.matches ? "dark" : "light";
         }
 
+        function syncThemeMetas(isDarkTheme) {
+          var schemeMeta = document.querySelector('meta[name="color-scheme"]');
+          if (schemeMeta) {
+            schemeMeta.content = isDarkTheme ? "dark" : "light";
+          }
+          var themeColorMeta = document.querySelector('meta[name="theme-color"]');
+          if (themeColorMeta) {
+            themeColorMeta.content = isDarkTheme ? "#13161b" : "#262626";
+          }
+        }
+
         function applyTheme(theme) {
           var isDarkTheme = theme === "dark";
           root.classList.toggle("is-dark-theme", isDarkTheme);
           root.dataset.theme = theme;
+          syncThemeMetas(isDarkTheme);
           if (!themeToggle) {
             return;
           }
@@ -290,14 +321,20 @@
         if (themeToggle) {
           themeToggle.addEventListener("click", function () {
             var nextTheme = root.classList.contains("is-dark-theme") ? "light" : "dark";
-            window.localStorage.setItem(storageKey, nextTheme);
+            try {
+              window.localStorage.setItem(storageKey, nextTheme);
+            } catch (error) {}
             applyTheme(nextTheme);
           });
         }
 
         if (systemPreference.addEventListener) {
           systemPreference.addEventListener("change", function (event) {
-            if (window.localStorage.getItem(storageKey)) {
+            var storedTheme = null;
+            try {
+              storedTheme = window.localStorage.getItem(storageKey);
+            } catch (error) {}
+            if (storedTheme) {
               return;
             }
             applyTheme(event.matches ? "dark" : "light");
