@@ -403,14 +403,6 @@ hr.p-rule {
   font-weight: 600;
 }
 
-.app-group-start {
-  border-left: 2px solid var(--app-border-strong);
-}
-
-.app-group-header {
-  border-left: 2px solid var(--app-border-strong);
-}
-
 /* ── Issue table: compact columns ── */
 table[role="grid"] {
   table-layout: fixed;
