@@ -5,16 +5,22 @@
 import { chartDataTablePlugin } from "/static/js/chart-a11y.js";
 
 export const CHART_COLORS = {
+  // Ubuntu palette hues, lightened where the original fails contrast on the
+  // dark card surface (#1b1f27/#202020): the darkest entries (#333333,
+  // #772953, #5E2750, #77216F, #335280) measured 1.3–2.3:1 against it.
   palette: [
     "#E95420", "#0E8420", "#0066CC", "#772953", "#AEA79F",
     "#333333", "#007AA6", "#C7162B", "#F99B11", "#38B44A",
     "#5E2750", "#77216F", "#335280",
   ],
-  issues: "#0066CC",
-  prs: "#E95420",
+  darkPalette: [
+    "#E95420", "#6DDF8D", "#5B95F2", "#D8B4FE", "#AEA79F",
+    "#C7C7C7", "#4FB3D9", "#FF6B7A", "#F99B11", "#38B44A",
+    "#C79FD6", "#C084D8", "#8AB4F8",
+  ],
 };
 
-export function getThemeColors(rootElement) {
+export function getThemeColors(rootElement = document.documentElement) {
   const themeName = rootElement.dataset.theme;
   const isDarkReader =
     rootElement.getAttribute("data-darkreader-scheme") === "dark" ||
@@ -25,7 +31,34 @@ export function getThemeColors(rootElement) {
     isDarkReader;
   const textColor = isDark ? "#f3f3f3" : "#111";
   const gridColor = isDark ? "#4b5563" : "#e5e5e5";
-  return { isDark, textColor, gridColor };
+  const palette = isDark ? CHART_COLORS.darkPalette : CHART_COLORS.palette;
+  return { isDark, textColor, gridColor, palette };
+}
+
+// Map a dataset color to its counterpart in the other theme's palette, so a
+// theme switch recolors existing datasets without knowing which page built
+// them. Colors may carry an alpha suffix ("#rrggbb20") from the call sites.
+function themedColor(color, isDark) {
+  if (typeof color !== "string") {
+    return color;
+  }
+  const base = color.slice(0, 7);
+  const suffix = color.slice(7);
+  const lightIndex = CHART_COLORS.palette.indexOf(base);
+  if (lightIndex >= 0) {
+    const themed = isDark
+      ? CHART_COLORS.darkPalette[lightIndex]
+      : CHART_COLORS.palette[lightIndex];
+    return themed + suffix;
+  }
+  const darkIndex = CHART_COLORS.darkPalette.indexOf(base);
+  if (darkIndex >= 0) {
+    const themed = isDark
+      ? CHART_COLORS.darkPalette[darkIndex]
+      : CHART_COLORS.palette[darkIndex];
+    return themed + suffix;
+  }
+  return color;
 }
 
 // Creates a small "chart registry" object bound to a single page's
@@ -37,10 +70,10 @@ export function createChartRegistry(rootElement) {
   const registeredCharts = [];
 
   function applyChartDefaults() {
-    const { textColor, gridColor } = getThemeColors(rootElement);
+    const { textColor, gridColor, palette } = getThemeColors(rootElement);
     Chart.defaults.color = textColor;
     Chart.defaults.borderColor = gridColor;
-    return { textColor, gridColor };
+    return { textColor, gridColor, palette };
   }
 
   function applyScaleTheme(scales, themeColors) {
@@ -60,6 +93,18 @@ export function createChartRegistry(rootElement) {
   function applyChartTheme(chart) {
     const themeColors = applyChartDefaults();
     applyScaleTheme(chart.options.scales, themeColors);
+
+    chart.data.datasets.forEach((dataset) => {
+      if (dataset.borderColor) {
+        dataset.borderColor = themedColor(dataset.borderColor, themeColors.isDark);
+      }
+      if (dataset.backgroundColor) {
+        dataset.backgroundColor = themedColor(
+          dataset.backgroundColor,
+          themeColors.isDark
+        );
+      }
+    });
 
     if (chart.options.plugins?.legend?.labels) {
       chart.options.plugins.legend.labels.color = themeColors.textColor;
@@ -255,7 +300,7 @@ export function createCheckboxItem(container, { id, label, checked, onChange, co
   labelEl.appendChild(cb);
   if (color) {
     const swatch = document.createElement("span");
-    swatch.style.cssText = `display:inline-block;width:12px;height:12px;flex-shrink:0;background:${color};border:1px solid #666;`;
+    swatch.style.cssText = "display:inline-block;width:12px;height:12px;flex-shrink:0;background:" + color + ";border:1px solid currentColor;";
     labelEl.appendChild(swatch);
   }
   labelEl.appendChild(document.createTextNode(label));

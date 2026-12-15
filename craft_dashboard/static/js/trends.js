@@ -1,5 +1,4 @@
 import {
-  CHART_COLORS,
   createChartRegistry,
   rollingAverage,
   rollingAverageNullable,
@@ -93,7 +92,7 @@ function updateOpenIssuesChart() {
                     || alignData(name, "open", unifiedDates);
     const smoothedData = rollingAverage(rawData, 28); // 4-week rolling average
     const colorIdx = name === "all-projects" ? 0 : order.indexOf(name);
-    const color = CHART_COLORS.palette[colorIdx % CHART_COLORS.palette.length];
+    const color = getThemeColors().palette[colorIdx % getThemeColors().palette.length];
     
     return {
       label: name,
@@ -142,7 +141,7 @@ function updateMedianAgeChart() {
     const rawData = alignData(name, dataKey, unifiedDates);
     const smoothedData = rollingAverageNullable(rawData, 28); // 4-week rolling average, skips zeros
     const colorIdx = name === "all-projects" ? 0 : order.indexOf(name);
-    const color = CHART_COLORS.palette[colorIdx % CHART_COLORS.palette.length];
+    const color = getThemeColors().palette[colorIdx % getThemeColors().palette.length];
     
     return {
       label: name,
@@ -183,7 +182,7 @@ function updateClosedChart() {
   
   closedChart.data.datasets = selected.flatMap((name) => {
     const colorIdx = name === "all-projects" ? 0 : order.indexOf(name);
-    const color = CHART_COLORS.palette[colorIdx % CHART_COLORS.palette.length];
+    const color = getThemeColors().palette[colorIdx % getThemeColors().palette.length];
     
     const closedData = (alignData(name, dataKey, unifiedDates)
                     || alignData(name, "closed", unifiedDates)).map(v => v !== null ? v * 7 : null); // Scale to per-week

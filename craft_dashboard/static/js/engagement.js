@@ -4,9 +4,9 @@
 // date-range/tooltip-toggle controls (see chart-common.js).
 
 import {
-  CHART_COLORS,
   createChartRegistry,
   createCheckboxItem,
+  getThemeColors,
   rollingAverage,
   wireDateRangeFilter,
 } from "/static/js/chart-common.js";
@@ -123,15 +123,15 @@ try {
       datasets.push({
         label: "all categories",
         data: rollingAverage(data.all, ROLLING_WINDOW_WEEKS).map(roundOrNull),
-        borderColor: CHART_COLORS.palette[0],
-        backgroundColor: CHART_COLORS.palette[0] + "20",
+        borderColor: getThemeColors().palette[0],
+        backgroundColor: getThemeColors().palette[0] + "20",
         borderWidth: 2,
         fill: false,
         tension: 0.1,
       });
     }
     selectedCategories.forEach((category, i) => {
-      const color = CHART_COLORS.palette[(i + 1) % CHART_COLORS.palette.length];
+      const color = getThemeColors().palette[(i + 1) % getThemeColors().palette.length];
       const series = data.categories[category] || data.weeks.map(() => 0);
       datasets.push({
         label: category,
@@ -165,7 +165,7 @@ try {
       label: "all categories",
       checked: true,
       onChange: () => updateForumChart(forum),
-      color: CHART_COLORS.palette[0],
+      color: getThemeColors().palette[0],
     });
 
     forum.categories.forEach((category, i) => {
@@ -174,7 +174,7 @@ try {
         label: category,
         checked: defaultCategories.has(category),
         onChange: () => updateForumChart(forum),
-        color: CHART_COLORS.palette[(i + 1) % CHART_COLORS.palette.length],
+        color: getThemeColors().palette[(i + 1) % getThemeColors().palette.length],
       });
     });
   }
