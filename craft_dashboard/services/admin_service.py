@@ -498,9 +498,15 @@ class AdminService:
         ]
         return activity, total
 
-    async def get_api_budget(self) -> RateLimitStatus:
-        """Return the current REST and GraphQL API budgets, for the admin page."""
+    async def get_api_budget(self) -> RateLimitStatus | None:
+        """Return the current REST and GraphQL API budgets, for the admin page.
+
+        Without a configured GitHub token there is nothing to query; the
+        admin overview renders its budget cards as "Unknown" in that case.
+        """
         settings = Settings()
+        if not settings.github_token:
+            return None
         collector = GitHubCollector(token=settings.github_token)
         return await asyncio.to_thread(collector.check_rate_limit)
 

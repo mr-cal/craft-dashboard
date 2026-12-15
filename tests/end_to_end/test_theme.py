@@ -1,10 +1,9 @@
 """End-to-end tests for the day/night theme plumbing.
 
 The theme system has three signals that must stay in sync: the
-``is-dark-theme`` class on <html>, the ``data-theme`` attribute, and the
+``is-dark`` class on <html>, the ``data-theme`` attribute, and the
 ``<meta name="color-scheme">`` declaration (Dark Reader reads a strict
-``dark``/``light`` value from it). The toggle also persists the choice
-and updates ``<meta name="theme-color">``.
+``dark``/``light`` value from it). The toggle also persists the choice.
 """
 
 from __future__ import annotations
@@ -67,14 +66,14 @@ class TestThemePlumbing:
         assert after_toggle["data_theme"] == "dark"
         assert after_toggle["is_dark"]
         assert after_toggle["color_scheme_meta"] == "dark"
-        assert after_toggle["theme_color_meta"] == "#13161b"
+        assert after_toggle["theme_color_meta"] == "#262626"
         assert after_toggle["aria_pressed"] == "true"
         assert after_toggle["stored"] == "dark"
 
         after_reload = result["after_reload"]
         assert after_reload["data_theme"] == "dark", "Toggle must survive reload"
         assert after_reload["color_scheme_meta"] == "dark"
-        assert after_reload["theme_color_meta"] == "#13161b"
+        assert after_reload["theme_color_meta"] == "#262626"
 
     def test_follows_emulated_color_scheme(self, seeded_url: str) -> None:
         script = make_script(f"""\

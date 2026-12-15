@@ -16,7 +16,6 @@
         } catch (error) {}
         var prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
         var useDarkTheme = storedTheme === "dark" || (!storedTheme && prefersDark);
-        document.documentElement.classList.toggle("is-dark", useDarkTheme);
         // Vanilla's .is-dark scope swaps its whole CSS-variable palette.
         document.documentElement.classList.toggle("is-dark", useDarkTheme);
         document.documentElement.dataset.theme = useDarkTheme ? "dark" : "light";
@@ -25,10 +24,6 @@
         var schemeMeta = document.querySelector('meta[name="color-scheme"]');
         if (schemeMeta) {
           schemeMeta.content = useDarkTheme ? "dark" : "light";
-        }
-        var themeColorMeta = document.querySelector('meta[name="theme-color"]');
-        if (themeColorMeta) {
-          themeColorMeta.content = useDarkTheme ? "#13161b" : "#262626";
         }
       })();
     </script>
@@ -144,10 +139,6 @@
           var schemeMeta = document.querySelector('meta[name="color-scheme"]');
           if (schemeMeta) {
             schemeMeta.content = isDarkTheme ? "dark" : "light";
-          }
-          var themeColorMeta = document.querySelector('meta[name="theme-color"]');
-          if (themeColorMeta) {
-            themeColorMeta.content = isDarkTheme ? "#13161b" : "#262626";
           }
         }
 

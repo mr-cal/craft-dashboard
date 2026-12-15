@@ -6,8 +6,8 @@ import { chartDataTablePlugin } from "/static/js/chart-a11y.js";
 
 export const CHART_COLORS = {
   // Ubuntu palette hues, lightened where the original fails contrast on the
-  // dark card surface (#1b1f27/#202020): the darkest entries (#333333,
-  // #772953, #5E2750, #77216F, #335280) measured 1.3–2.3:1 against it.
+  // dark card surface (#202020): the darkest entries (#333333, #772953,
+  // #5E2750, #77216F, #335280) measured 1.3–2.1:1 against it.
   palette: [
     "#E95420", "#0E8420", "#0066CC", "#772953", "#AEA79F",
     "#333333", "#007AA6", "#C7162B", "#F99B11", "#38B44A",

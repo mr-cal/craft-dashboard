@@ -700,6 +700,28 @@ class TestGetIssuesForRun:
 
 
 class TestGetApiBudget:
+    async def test_returns_none_without_a_github_token(self, test_db_session) -> None:
+        """The overview page must degrade to "Unknown" budget cards, not 500.
+
+        PyGithub's Auth.Token asserts on empty tokens, so constructing the
+        collector without a configured GITHUB_TOKEN (the state on any stack
+        without credentials) previously crashed the whole admin page.
+        """
+        with (
+            patch(
+                "craft_dashboard.services.admin_service.Settings",
+                return_value=SimpleNamespace(github_token=""),
+            ) as settings,
+            patch(
+                "craft_dashboard.services.admin_service.GitHubCollector"
+            ) as collector,
+        ):
+            budget = await AdminService(test_db_session).get_api_budget()
+
+        assert budget is None
+        collector.assert_not_called()
+        assert settings.return_value.github_token == ""
+
     async def test_checks_rate_limit_off_event_loop(self, test_db_session) -> None:
         api_token = "unit-test-token"
         expected_budget = {
