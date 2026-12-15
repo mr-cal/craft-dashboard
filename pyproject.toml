@@ -106,6 +106,10 @@ minversion = "8.0"
 testpaths = "tests"
 xfail_strict = true
 asyncio_mode = "auto"
+# "fixture-scope" is pytest-asyncio 1.x behavior (an async fixture uses its
+# scope as its loop scope); pinning it here silences the unset-option
+# deprecation and keeps that behavior when 2.x changes the default.
+asyncio_default_fixture_loop_scope = "fixture-scope"
 markers = [
     "e2e: end-to-end tests requiring a live LXD VM",
     "slow: tests that take a long time to run",
