@@ -20,7 +20,7 @@ export function getThemeColors(rootElement) {
     rootElement.getAttribute("data-darkreader-scheme") === "dark" ||
     rootElement.hasAttribute("data-darkreader-mode");
   const isDark =
-    document.documentElement.classList.contains("is-dark-theme") ||
+    document.documentElement.classList.contains("is-dark") ||
     themeName === "dark" ||
     isDarkReader;
   const textColor = isDark ? "#f3f3f3" : "#111";

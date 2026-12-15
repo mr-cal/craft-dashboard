@@ -25,7 +25,7 @@ html {
   --app-toast-text: #fff;
 }
 
-html.is-dark-theme {
+html.is-dark {
   color-scheme: dark;
   /* Mirrors Vanilla's .is-dark palette so custom surfaces sit on the same
      grays as the Vanilla components around them: background-default #262626,
@@ -57,62 +57,12 @@ html.is-dark-theme {
   --app-toast-text: #fff;
 }
 
-html.is-dark-theme .u-text--muted,
-html.is-dark-theme .p-text--muted,
-html.is-dark-theme .related-work-indicator {
-  color: var(--app-text-muted) !important;
-}
-
-html.is-dark-theme .p-link--soft {
-  color: var(--app-text);
-}
-
-html.is-dark-theme .p-link--soft:hover {
-  color: #cfe8ff;
-}
-
-html.is-dark-theme h1,
-html.is-dark-theme h2,
-html.is-dark-theme h3,
-html.is-dark-theme h4,
-html.is-dark-theme h5,
-html.is-dark-theme h6,
-html.is-dark-theme th,
-html.is-dark-theme td,
-html.is-dark-theme label,
-html.is-dark-theme legend {
-  color: var(--app-text);
-}
-
-html.is-dark-theme a {
-  color: #cfe8ff;
-}
-
-html.is-dark-theme input,
-html.is-dark-theme select,
-html.is-dark-theme textarea {
-  color: var(--app-text);
-  background: var(--app-surface);
-  border-color: var(--app-border);
-}
-
-html.is-dark-theme button:not(.theme-toggle),
-html.is-dark-theme .p-button {
-  border-color: var(--app-border);
-}
-
-html.is-dark-theme table[role="grid"] th,
-html.is-dark-theme table[role="grid"] td {
-  border-color: var(--app-border);
-}
-
-html.is-dark-theme .p-tabs__link {
-  color: var(--app-text);
-}
-
-html.is-dark-theme .p-tabs__link:hover,
-html.is-dark-theme .p-tabs__link.is-active {
-  color: var(--app-text);
+/* Vanilla styles .u-text--muted with its muted variable in both themes.
+   .p-text--muted and .related-work-indicator are site classes with no
+   upstream counterpart, so they get the muted token directly. */
+.p-text--muted,
+.related-work-indicator {
+  color: var(--app-text-muted);
 }
 
 html,
@@ -494,7 +444,7 @@ table tbody tr:hover {
   max-width: 60px;
 }
 
-html.is-dark-theme .similarity-fill {
+html.is-dark .similarity-fill {
   background: #4788f0;
 }
 
@@ -839,7 +789,7 @@ html.is-dark-theme .similarity-fill {
   margin-left: 0.25rem;
 }
 
-html.is-dark-theme .multiselect__badge {
+html.is-dark .multiselect__badge {
   background: #394150;
   color: #f5f5f5;
 }
@@ -988,11 +938,11 @@ th a.is-active {
   display: none;
 }
 
-html.is-dark-theme .theme-toggle__icon--sun {
+html.is-dark .theme-toggle__icon--sun {
   display: inline;
 }
 
-html.is-dark-theme .theme-toggle__icon--moon {
+html.is-dark .theme-toggle__icon--moon {
   display: none;
 }
 
@@ -1485,48 +1435,48 @@ a.kpi-main-val:hover {
 }
 
 /* Dark mode adjustments for badges, pills, and deltas */
-html.is-dark-theme .kpi-delta--positive {
+html.is-dark .kpi-delta--positive {
   color: #6ddf8d;
 }
 
-html.is-dark-theme .kpi-delta--negative {
+html.is-dark .kpi-delta--negative {
   color: #ff6b7a;
 }
 
-html.is-dark-theme .dash-pill--neutral {
+html.is-dark .dash-pill--neutral {
   background-color: #232834;
   color: #c7c7c7;
   border-color: #4b5563;
 }
 
-html.is-dark-theme .dash-pill--green,
-html.is-dark-theme .cadence-badge--green,
-html.is-dark-theme .health-release-badge--green {
+html.is-dark .dash-pill--green,
+html.is-dark .cadence-badge--green,
+html.is-dark .health-release-badge--green {
   background-color: #143522;
   color: #6ddf8d;
   border-color: #1e5634;
 }
 
-html.is-dark-theme .dash-pill--yellow,
-html.is-dark-theme .cadence-badge--yellow,
-html.is-dark-theme .health-triage-badge--yellow,
-html.is-dark-theme .health-release-badge--yellow {
+html.is-dark .dash-pill--yellow,
+html.is-dark .cadence-badge--yellow,
+html.is-dark .health-triage-badge--yellow,
+html.is-dark .health-release-badge--yellow {
   background-color: #3b2a0c;
   color: #ffd166;
   border-color: #594013;
 }
 
-html.is-dark-theme .dash-pill--red,
-html.is-dark-theme .cadence-badge--red,
-html.is-dark-theme .health-triage-badge--red,
-html.is-dark-theme .health-release-badge--red {
+html.is-dark .dash-pill--red,
+html.is-dark .cadence-badge--red,
+html.is-dark .health-triage-badge--red,
+html.is-dark .health-release-badge--red {
   background-color: #3a151b;
   color: #ff6b7a;
   border-color: #5c202a;
 }
 
-html.is-dark-theme .dash-pill--purple,
-html.is-dark-theme .quick-win-pill {
+html.is-dark .dash-pill--purple,
+html.is-dark .quick-win-pill {
   background-color: #2e1a47;
   color: #d8b4fe;
   border-color: #4c2875;

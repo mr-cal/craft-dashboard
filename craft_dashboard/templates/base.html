@@ -16,7 +16,7 @@
         } catch (error) {}
         var prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
         var useDarkTheme = storedTheme === "dark" || (!storedTheme && prefersDark);
-        document.documentElement.classList.toggle("is-dark-theme", useDarkTheme);
+        document.documentElement.classList.toggle("is-dark", useDarkTheme);
         // Vanilla's .is-dark scope swaps its whole CSS-variable palette.
         document.documentElement.classList.toggle("is-dark", useDarkTheme);
         document.documentElement.dataset.theme = useDarkTheme ? "dark" : "light";
@@ -153,7 +153,7 @@
 
         function applyTheme(theme) {
           var isDarkTheme = theme === "dark";
-          root.classList.toggle("is-dark-theme", isDarkTheme);
+          root.classList.toggle("is-dark", isDarkTheme);
           root.classList.toggle("is-dark", isDarkTheme);
           root.dataset.theme = theme;
           syncThemeMetas(isDarkTheme);
@@ -323,7 +323,7 @@
 
         if (themeToggle) {
           themeToggle.addEventListener("click", function () {
-            var nextTheme = root.classList.contains("is-dark-theme") ? "light" : "dark";
+            var nextTheme = root.classList.contains("is-dark") ? "light" : "dark";
             try {
               window.localStorage.setItem(storageKey, nextTheme);
             } catch (error) {}

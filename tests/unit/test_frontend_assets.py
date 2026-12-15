@@ -16,8 +16,7 @@ class TestFrontendAssets:
 
         assert "chart-common.js" in trends_contents
         assert (
-            'document.documentElement.classList.contains("is-dark-theme")'
-            in common_contents
+            'document.documentElement.classList.contains("is-dark")' in common_contents
         )
         assert "Chart.defaults.color" in common_contents
         assert "Chart.defaults.borderColor" in common_contents
@@ -26,32 +25,22 @@ class TestFrontendAssets:
         assert "data-darkreader-scheme" in common_contents
         assert "data-darkreader-mode" in common_contents
 
-    def test_custom_css_includes_dark_mode_overrides(self) -> None:
-        """The custom stylesheet overrides Vanilla defaults for dark mode."""
-        contents = (ROOT / "craft_dashboard/static/css/custom.css").read_text()
+    def test_custom_css_dark_mode_overrides_are_site_specific(self) -> None:
+        """Vanilla's .is-dark palette carries the dark theme; custom.css only
+        overrides site-specific components (pills, deltas, badges) on top.
 
-        assert "html.is-dark-theme .p-tabs__link" in contents
-        assert "html.is-dark-theme .p-tabs__link:hover" in contents
-        assert 'table[role="grid"] col.col-age       { width: 60px; }' in contents
-        assert "html.is-dark-theme th" in contents
-        assert "html.is-dark-theme td" in contents
-        assert "html.is-dark-theme input" in contents
-        assert "html.is-dark-theme select" in contents
-        assert "html.is-dark-theme a" in contents
-        assert "html.is-dark-theme h1" in contents
-        assert "html.is-dark-theme .u-text--muted" in contents
-        assert "html.is-dark-theme .related-work-indicator" in contents
-        assert "html.is-dark-theme .p-link--soft" in contents
-
-    def test_custom_css_does_not_remap_vanilla_variables(self) -> None:
-        """Dark mode comes from Vanilla's own .is-dark palette.
-
-        Remapping --vf-color-* variables by hand duplicates the upstream
-        palette and drifts from it; the app only defines its own --app-*
-        tokens on top of Vanilla's values.
+        Component-level rewrites of Vanilla classes would drift from the
+        upstream palette — the previous hand-rolled remap did exactly that.
         """
         contents = (ROOT / "craft_dashboard/static/css/custom.css").read_text()
 
+        assert "html.is-dark .dash-pill--green" in contents
+        assert "html.is-dark .kpi-delta--positive" in contents
+        assert "html.is-dark .similarity-fill" in contents
+        assert "html.is-dark .multiselect__badge" in contents
+        # No legacy marker class, no Vanilla variable remaps, no
+        # prefers-color-scheme duplication, no paper-theme dependency.
+        assert "is-dark-theme" not in contents
         assert "--vf-color-" not in contents
         assert "prefers-color-scheme" not in contents
         assert "is-paper" not in contents

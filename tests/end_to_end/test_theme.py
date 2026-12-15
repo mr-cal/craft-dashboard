@@ -20,7 +20,7 @@ pytestmark = [
 
 READ_STATE = """\
     const read = () => page.evaluate(() => ({
-      is_dark: document.documentElement.classList.contains('is-dark-theme'),
+      is_dark: document.documentElement.classList.contains('is-dark'),
       data_theme: document.documentElement.dataset.theme,
       color_scheme_meta: document.querySelector('meta[name="color-scheme"]').content,
       theme_color_meta: document.querySelector('meta[name="theme-color"]').content,
