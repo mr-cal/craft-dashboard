@@ -35,6 +35,14 @@ export function getThemeColors(rootElement = document.documentElement) {
   return { isDark, textColor, gridColor, palette };
 }
 
+// Draw-time theme resolution for scriptable options. Plain option values are
+// frozen when a chart is constructed — a background set for the theme active
+// at page load survives theme flips — so theme-dependent colors are scriptable
+// functions that Chart.js evaluates every time it renders.
+function chartTheme() {
+  return getThemeColors(document.documentElement);
+}
+
 // Map a dataset color to its counterpart in the other theme's palette, so a
 // theme switch recolors existing datasets without knowing which page built
 // them. Colors may carry an alpha suffix ("#rrggbb20") from the call sites.
@@ -76,46 +84,23 @@ export function createChartRegistry(rootElement) {
     return { textColor, gridColor, palette };
   }
 
-  function applyScaleTheme(scales, themeColors) {
-    Object.values(scales || {}).forEach((scale) => {
-      if (!scale) {
-        return;
-      }
-      scale.grid = { ...(scale.grid || {}), color: themeColors.gridColor };
-      scale.border = { ...(scale.border || {}), color: themeColors.gridColor };
-      scale.ticks = { ...(scale.ticks || {}), color: themeColors.textColor };
-      if (scale.title) {
-        scale.title = { ...scale.title, color: themeColors.textColor };
-      }
-    });
-  }
-
   function applyChartTheme(chart) {
-    const themeColors = applyChartDefaults();
-    applyScaleTheme(chart.options.scales, themeColors);
+    applyChartDefaults();
 
     chart.data.datasets.forEach((dataset) => {
       if (dataset.borderColor) {
-        dataset.borderColor = themedColor(dataset.borderColor, themeColors.isDark);
+        dataset.borderColor = themedColor(
+          dataset.borderColor,
+          chartTheme().isDark
+        );
       }
       if (dataset.backgroundColor) {
         dataset.backgroundColor = themedColor(
           dataset.backgroundColor,
-          themeColors.isDark
+          chartTheme().isDark
         );
       }
     });
-
-    if (chart.options.plugins?.legend?.labels) {
-      chart.options.plugins.legend.labels.color = themeColors.textColor;
-    }
-
-    if (chart.options.plugins?.tooltip) {
-      chart.options.plugins.tooltip.titleColor = themeColors.textColor;
-      chart.options.plugins.tooltip.bodyColor = themeColors.textColor;
-      chart.options.plugins.tooltip.borderColor = themeColors.gridColor;
-      chart.options.plugins.tooltip.backgroundColor = themeColors.isDark ? "#111827" : "#ffffff";
-    }
   }
 
   function registerChart(chart) {
@@ -125,7 +110,7 @@ export function createChartRegistry(rootElement) {
   }
 
   function createLineChart(canvasId, yLabel, xLabel = "Date") {
-    const themeColors = applyChartDefaults();
+    applyChartDefaults();
     return registerChart(new Chart(document.getElementById(canvasId), {
       type: "line",
       data: { labels: [], datasets: [] },
@@ -138,10 +123,10 @@ export function createChartRegistry(rootElement) {
           tooltip: {
             mode: "index",
             intersect: false,
-            titleColor: themeColors.textColor,
-            bodyColor: themeColors.textColor,
-            borderColor: themeColors.gridColor,
-            backgroundColor: themeColors.isDark ? "#111827" : "#ffffff",
+            titleColor: () => chartTheme().textColor,
+            bodyColor: () => chartTheme().textColor,
+            borderColor: () => chartTheme().gridColor,
+            backgroundColor: () => (chartTheme().isDark ? "#111827" : "#ffffff"),
             callbacks: {
               label: function (context) {
                 const val = context.parsed.y;
@@ -154,18 +139,18 @@ export function createChartRegistry(rootElement) {
         scales: {
           x: {
             display: true,
-            title: { display: true, text: xLabel, color: themeColors.textColor },
-            ticks: { color: themeColors.textColor },
-            grid: { color: themeColors.gridColor },
-            border: { color: themeColors.gridColor },
+            title: { display: true, text: xLabel, color: () => chartTheme().textColor },
+            ticks: { color: () => chartTheme().textColor },
+            grid: { color: () => chartTheme().gridColor },
+            border: { color: () => chartTheme().gridColor },
           },
           y: {
             display: true,
             beginAtZero: true,
-            title: { display: true, text: yLabel, color: themeColors.textColor },
-            ticks: { precision: 0, color: themeColors.textColor },
-            grid: { color: themeColors.gridColor },
-            border: { color: themeColors.gridColor },
+            title: { display: true, text: yLabel, color: () => chartTheme().textColor },
+            ticks: { precision: 0, color: () => chartTheme().textColor },
+            grid: { color: () => chartTheme().gridColor },
+            border: { color: () => chartTheme().gridColor },
           },
         },
         interaction: { mode: "nearest", axis: "x", intersect: false },
@@ -175,7 +160,7 @@ export function createChartRegistry(rootElement) {
 
   function createBarChart(canvasId, xLabel) {
     const ctx = document.getElementById(canvasId);
-    const themeColors = applyChartDefaults();
+    applyChartDefaults();
 
     // Wrap canvas in a positioned div (like starcraft-stats)
     const wrapper = document.createElement("div");
@@ -195,31 +180,31 @@ export function createChartRegistry(rootElement) {
           legend: {
             display: true,
             position: "bottom",
-            labels: { color: themeColors.textColor },
+            labels: { color: () => chartTheme().textColor },
           },
           tooltip: {
             mode: "index",
             intersect: false,
-            titleColor: themeColors.textColor,
-            bodyColor: themeColors.textColor,
-            borderColor: themeColors.gridColor,
-            backgroundColor: themeColors.isDark ? "#111827" : "#ffffff",
+            titleColor: () => chartTheme().textColor,
+            bodyColor: () => chartTheme().textColor,
+            borderColor: () => chartTheme().gridColor,
+            backgroundColor: () => (chartTheme().isDark ? "#111827" : "#ffffff"),
           },
         },
         scales: {
           x: {
             display: true,
             beginAtZero: true,
-            title: { display: true, text: xLabel, color: themeColors.textColor },
-            ticks: { precision: 0, color: themeColors.textColor },
-            grid: { color: themeColors.gridColor },
-            border: { color: themeColors.gridColor },
+            title: { display: true, text: xLabel, color: () => chartTheme().textColor },
+            ticks: { precision: 0, color: () => chartTheme().textColor },
+            grid: { color: () => chartTheme().gridColor },
+            border: { color: () => chartTheme().gridColor },
           },
           y: {
             display: true,
-            ticks: { color: themeColors.textColor },
-            grid: { color: themeColors.gridColor },
-            border: { color: themeColors.gridColor },
+            ticks: { color: () => chartTheme().textColor },
+            grid: { color: () => chartTheme().gridColor },
+            border: { color: () => chartTheme().gridColor },
           },
         },
       },
@@ -271,7 +256,6 @@ export function createChartRegistry(rootElement) {
   return {
     registeredCharts,
     applyChartDefaults,
-    applyScaleTheme,
     applyChartTheme,
     registerChart,
     createLineChart,
