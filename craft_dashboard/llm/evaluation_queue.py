@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING, cast
 
 from sqlalchemy import and_, case, or_, select
 from sqlalchemy.orm import aliased, defer
+from sqlalchemy.sql import Select
+from sqlalchemy.sql import Select as SelectClass
 
 from craft_dashboard.llm.evaluator import (
     is_version_outdated_sql_expr,
@@ -229,4 +231,4 @@ def build_pending_evaluation_query(  # noqa: PLR0913
     if for_update:
         query = query.with_for_update(skip_locked=True, of=Issue)
 
-    return cast("Select[tuple[Issue, str, LLMEvaluation | None]]", query)
+    return cast(SelectClass[tuple[Issue, str, LLMEvaluation | None]], query)

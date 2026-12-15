@@ -158,7 +158,8 @@ class GitHubCollector:
 
     def check_rate_limit(self) -> RateLimitStatus:
         """Check GitHub REST (core) and GraphQL API rate limit status."""
-        overview = self.gh.get_rate_limit()
+        # get_rate_limit is deprecated and just forwards here.
+        overview = self.gh.current_rate_limits.update()
         core = overview.resources.core
         gql_remaining = int(overview.resources.graphql.remaining)
         gql_limit = int(overview.resources.graphql.limit)

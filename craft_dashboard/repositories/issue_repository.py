@@ -430,7 +430,10 @@ class IssueRepository:
             col = Issue.author
             query = query.order_by(col.asc() if not sort_desc else col.desc())
         elif sort_field == "number":
-            numeric_id = _numeric_external_id(self.session.bind.dialect.name)
+            bind = self.session.bind
+            if bind is None:  # sessions are constructed bound
+                raise RuntimeError("IssueRepository requires a bound session")
+            numeric_id = _numeric_external_id(bind.dialect.name)
             if sort_desc:
                 query = query.order_by(
                     Project.name.desc(), numeric_id.desc().nulls_last()

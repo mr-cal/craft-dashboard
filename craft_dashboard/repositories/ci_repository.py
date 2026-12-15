@@ -347,7 +347,7 @@ class CIRepository:
         self,
         groups: dict[tuple, dict[str, Any]],
         *,
-        job: Row[Any],
+        job: Row[int, int, int, str, str | None, datetime, str],
         test_type: str,
         signature: str,
         error_message: str | None,

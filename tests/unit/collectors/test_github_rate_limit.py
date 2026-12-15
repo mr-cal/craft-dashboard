@@ -27,7 +27,7 @@ class TestGitHubRateLimit:
     def test_check_rate_limit_returns_core_quota_details(self) -> None:
         collector = GitHubCollector(token=_TOKEN, org="canonical")
         collector.gh = MagicMock()
-        collector.gh.get_rate_limit.return_value = SimpleNamespace(
+        collector.gh.current_rate_limits.update.return_value = SimpleNamespace(
             resources=SimpleNamespace(
                 core=SimpleNamespace(
                     remaining=123,
@@ -56,7 +56,7 @@ class TestGitHubRateLimit:
     def test_check_rate_limit_reads_graphql_from_resources(self) -> None:
         collector = GitHubCollector(token=_TOKEN, org="canonical")
         collector.gh = MagicMock()
-        collector.gh.get_rate_limit.return_value = SimpleNamespace(
+        collector.gh.current_rate_limits.update.return_value = SimpleNamespace(
             resources=SimpleNamespace(
                 core=SimpleNamespace(
                     remaining=123,
@@ -189,7 +189,7 @@ class TestGitHubRateLimit:
     def test_check_rate_limit_queries_graphql_directly(self) -> None:
         collector = GitHubCollector(token=_TOKEN, org="canonical")
         collector.gh = MagicMock()
-        collector.gh.get_rate_limit.return_value = SimpleNamespace(
+        collector.gh.current_rate_limits.update.return_value = SimpleNamespace(
             resources=SimpleNamespace(
                 core=SimpleNamespace(
                     remaining=100,

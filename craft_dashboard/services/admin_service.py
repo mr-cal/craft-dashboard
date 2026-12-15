@@ -420,6 +420,8 @@ class AdminService:
                 count_rows = await self.session.execute(count_query)
                 filtered_counts = {}
                 for collection_run_id, filtered_count in count_rows.all():
+                    if collection_run_id is None:
+                        continue
                     filtered_counts[collection_run_id] = filtered_count
 
         return [

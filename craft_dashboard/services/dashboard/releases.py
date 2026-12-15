@@ -36,7 +36,9 @@ def parse_fallback_date(date_str: str | None) -> datetime | None:
         return None
 
 
-def build_latest_release_query() -> Select[Any]:
+def build_latest_release_query() -> Select[
+    int, str, str, str, str, datetime | None, dict[str, Any]
+]:
     """Return the query listing releases newest-first with project details."""
     return (
         select(

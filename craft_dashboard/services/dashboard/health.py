@@ -44,7 +44,9 @@ class ProjectOpenCounts:
         )
 
 
-def build_open_items_query(excl: ColumnElement[bool] | None) -> Select[Any]:
+def build_open_items_query(
+    excl: ColumnElement[bool] | None,
+) -> Select[int, str, str | None, int]:
     """Return the per-project open item count query grouped by triage action."""
     query = (
         select(

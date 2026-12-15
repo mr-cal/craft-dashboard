@@ -329,7 +329,9 @@ async def _fetch_issue_and_latest_evaluation(
     if row is None:
         return None
 
-    issue, project_name, evaluation = row[0], row[1], row[2]
+    # The query builder declares a (Issue, project_name, evaluation) row and
+    # the integration suite exercises all three columns.
+    issue, project_name, evaluation = row  # ty: ignore[invalid-assignment]
     # Log a warning when re-evaluating an issue that was recently evaluated,
     # to make unexpected re-evaluations visible in the server logs.
     if (

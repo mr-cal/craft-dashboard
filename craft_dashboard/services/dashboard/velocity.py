@@ -67,7 +67,9 @@ def _delta(current: int | None, baseline: int | None) -> int | None:
     return current - baseline
 
 
-def build_open_pr_query(excl: ColumnElement[bool] | None) -> Select[Any]:
+def build_open_pr_query(
+    excl: ColumnElement[bool] | None,
+) -> Select[int, datetime | None, bool, bool, dict[str, Any], list[dict[str, Any]]]:
     """Return the base query selecting open PRs for velocity computations."""
     query = (
         select(
