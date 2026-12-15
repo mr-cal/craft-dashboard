@@ -21,6 +21,7 @@ from craft_dashboard.models.issue_activity import IssueActivity
 from craft_dashboard.models.issue_link import IssueLink
 from craft_dashboard.models.llm_evaluation import LLMEvaluation
 from craft_dashboard.models.project import Project
+from craft_dashboard.models.project_branch import ProjectBranch
 from craft_dashboard.models.refresh_schedule import RefreshSchedule
 from craft_dashboard.models.release import Release
 from craft_dashboard.models.snapshot import Snapshot
@@ -47,6 +48,7 @@ __all__ = [
     "IssueLink",
     "LLMEvaluation",
     "Project",
+    "ProjectBranch",
     "RefreshSchedule",
     "Release",
     "Snapshot",
