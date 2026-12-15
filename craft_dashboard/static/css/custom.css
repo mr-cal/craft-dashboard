@@ -16,6 +16,9 @@ html {
   --app-score-high: #dc3545;
   --app-score-medium: #ffc107;
   --app-score-low: #28a745;
+  --app-score-high-text: #fff;
+  --app-score-medium-text: #111;
+  --app-score-low-text: #111;
   --app-action-background: #6c757d;
   --app-tooltip-background: #333;
   --app-tooltip-text: #fff;
@@ -23,6 +26,21 @@ html {
   --app-toast-success-bg: #0e8420;
   --app-toast-info-bg: #1c63d5;
   --app-toast-text: #fff;
+  /* Status colors exist in fill and text pairs: the fill is for dots and
+     badges, the text variant is darkened where needed to pass AA on light
+     surfaces (e.g. the amber fill is unusable as text on white). */
+  --app-status-on: #fff;
+  --app-status-error: #c7162b;
+  --app-status-warning: #f99b11;
+  --app-status-success: #0e8420;
+  --app-status-error-text: #c7162b;
+  --app-status-warning-text: #a55700;
+  --app-status-success-text: #137333;
+  --app-accent: #0066cc;
+  --app-accent-contrast: #fff;
+  --app-notice-background: #fef3c7;
+  --app-notice-border: #f59e0b;
+  --app-notice-text: #92400e;
 }
 
 html.is-dark {
@@ -48,6 +66,11 @@ html.is-dark {
   --app-score-high: #ff6b7a;
   --app-score-medium: #ffd166;
   --app-score-low: #6ddf8d;
+  /* Dark fills are light enough that white text fails AA on them; dark
+     text passes on every score fill. */
+  --app-score-high-text: #111;
+  --app-score-medium-text: #111;
+  --app-score-low-text: #111;
   --app-action-background: #595959;
   --app-tooltip-background: #111111;
   --app-tooltip-text: #fff;
@@ -55,6 +78,20 @@ html.is-dark {
   --app-toast-success-bg: #22a746;
   --app-toast-info-bg: #4788f0;
   --app-toast-text: #fff;
+  --app-status-on: #111;
+  --app-status-error: #ff6b7a;
+  --app-status-warning: #ffd166;
+  --app-status-success: #6ddf8d;
+  --app-status-error-text: #ff6b7a;
+  --app-status-warning-text: #ffd166;
+  --app-status-success-text: #6ddf8d;
+  /* #4788f0 measured 4.36:1 as text on #262626, just under AA; the lighter
+     step clears 4.5:1 on the page and card surfaces alike. */
+  --app-accent: #5b95f2;
+  --app-accent-contrast: #111;
+  --app-notice-background: #3b2a0c;
+  --app-notice-border: #594013;
+  --app-notice-text: #ffd166;
 }
 
 /* Vanilla styles .u-text--muted with its muted variable in both themes.
@@ -89,34 +126,34 @@ body {
   width: 0.55rem;
   height: 0.55rem;
   border-radius: 50%;
-  background: #0e8420;
+  background: var(--app-status-success);
   display: inline-block;
 }
 
 .system-status-dot.is-running {
-  background: #f99b11;
+  background: var(--app-status-warning);
 }
 
 .status-dot--running {
-  background: #0e8420;
+  background: var(--app-status-success);
 }
 
 .status-dot--stalled {
-  background: #c7162b;
+  background: var(--app-status-error);
 }
 
 .status-dot--stalled_quota {
-  background: #f99b11;
+  background: var(--app-status-warning);
 }
 
 .status-dot--unknown {
-  background: #757575;
+  background: var(--app-text-muted);
 }
 
 .status-card-subtext {
   margin: 0.35rem 0 0;
   font-size: 0.8rem;
-  color: var(--app-muted-text, #757575);
+  color: var(--app-text-muted);
 }
 
 .status-grid {
@@ -381,7 +418,7 @@ table[role="grid"] th .col-resize-handle {
 
 table[role="grid"] th .col-resize-handle:hover,
 table[role="grid"] th .col-resize-handle.resizing {
-  background: #0066cc;
+  background: var(--app-accent);
 }
 
 table[role="grid"] th:hover .col-resize-handle {
@@ -415,17 +452,17 @@ table tbody tr:hover {
 
 .score-high {
   background-color: var(--app-score-high);
-  color: #fff;
+  color: var(--app-score-high-text);
 }
 
 .score-medium {
   background-color: var(--app-score-medium);
-  color: #111;
+  color: var(--app-score-medium-text);
 }
 
 .score-low {
   background-color: var(--app-score-low);
-  color: #fff;
+  color: var(--app-score-low-text);
 }
 
 /* Similarity progress bar */
@@ -438,14 +475,14 @@ table tbody tr:hover {
 
 .similarity-fill {
   height: 6px;
-  background: #0066cc;
+  background: var(--app-accent);
   border-radius: 3px;
   flex-shrink: 0;
   max-width: 60px;
 }
 
 html.is-dark .similarity-fill {
-  background: #4788f0;
+  background: var(--app-accent);
 }
 
 .similarity-label {
@@ -558,9 +595,9 @@ html.is-dark .similarity-fill {
 }
 
 .date-range-input:focus {
-  outline: 2px solid #0066cc;
+  outline: 2px solid var(--app-accent);
   outline-offset: 1px;
-  border-color: #0066cc;
+  border-color: var(--app-accent);
 }
 
 .date-range-separator {
@@ -590,8 +627,8 @@ html.is-dark .similarity-fill {
   margin: 0 !important;
   font-size: 0.875rem;
   font-weight: 600;
-  color: #fff;
-  background: var(--app-toast-success-bg, #0e8420);
+  color: var(--app-status-on);
+  background: var(--app-status-success);
   border: 1px solid transparent;
   border-radius: 4px;
   cursor: pointer;
@@ -738,14 +775,14 @@ html.is-dark .similarity-fill {
 }
 
 .multiselect.has-selection .multiselect__input-wrap {
-  border-color: #0066cc;
+  border-color: var(--app-accent);
 }
 
 .multiselect__input-wrap:focus-within,
 .multiselect.is-open .multiselect__input-wrap {
-  outline: 2px solid #0066cc;
+  outline: 2px solid var(--app-accent);
   outline-offset: 1px;
-  border-color: #0066cc;
+  border-color: var(--app-accent);
 }
 
 .multiselect__label-wrap {
@@ -779,19 +816,14 @@ html.is-dark .similarity-fill {
   display: none;
   align-items: center;
   justify-content: center;
-  background: #e5e5e5;
-  color: #111;
+  background: var(--app-chip-background);
+  color: var(--app-chip-text);
   font-size: 0.7rem;
   font-weight: 600;
   padding: 0.05rem 0.35rem;
   border-radius: 999px;
   flex-shrink: 0;
   margin-left: 0.25rem;
-}
-
-html.is-dark .multiselect__badge {
-  background: #394150;
-  color: #f5f5f5;
 }
 
 .multiselect__arrow {
@@ -850,9 +882,9 @@ html.is-dark .multiselect__badge {
 }
 
 .multiselect__search-input:focus {
-  outline: 2px solid #0066cc;
+  outline: 2px solid var(--app-accent);
   outline-offset: 0;
-  border-color: #0066cc;
+  border-color: var(--app-accent);
 }
 
 .multiselect__toolbar {
@@ -869,7 +901,7 @@ html.is-dark .multiselect__badge {
   background: none;
   border: none;
   padding: 0;
-  color: #0066cc;
+  color: var(--app-accent);
   cursor: pointer;
   font-size: 0.75rem;
   font-weight: 500;
@@ -910,7 +942,7 @@ html.is-dark .multiselect__badge {
   cursor: pointer;
   width: 15px;
   height: 15px;
-  accent-color: #0066cc;
+  accent-color: var(--app-accent);
 }
 
 .multiselect__option span {
@@ -923,7 +955,8 @@ html.is-dark .multiselect__badge {
 
 th a.is-active {
   font-weight: 700;
-  color: #0066cc !important;
+  text-decoration: underline;
+  color: var(--app-text) !important;
 }
 
 .theme-toggle {
@@ -1106,10 +1139,10 @@ table {
 }
 
 .evaluation-outdated-notice {
-  background-color: #fef3c7;
-  border: 1px solid #f59e0b;
+  background-color: var(--app-notice-background);
+  border: 1px solid var(--app-notice-border);
   border-radius: 0.375rem;
-  color: #92400e;
+  color: var(--app-notice-text);
   font-size: 0.875rem;
   margin-bottom: 0.75rem;
   padding: 0.5rem 0.75rem;
@@ -1171,7 +1204,7 @@ table {
 }
 
 .kpi-card .p-card__title a:hover {
-  color: #0066cc;
+  color: var(--app-accent);
   text-decoration: underline;
 }
 
@@ -1217,7 +1250,7 @@ table {
 }
 
 a.kpi-main-val:hover {
-  color: #0066cc;
+  color: var(--app-accent);
   text-decoration: underline;
 }
 
@@ -1252,12 +1285,12 @@ a.kpi-main-val:hover {
 }
 
 .kpi-delta--positive {
-  color: #137333;
+  color: var(--app-status-success-text);
   font-weight: 600;
 }
 
 .kpi-delta--negative {
-  color: #c5221f;
+  color: var(--app-status-error-text);
   font-weight: 600;
 }
 
@@ -1275,8 +1308,8 @@ a.kpi-main-val:hover {
 }
 
 .kpi-chip:hover {
-  background: #0066cc;
-  color: #fff;
+  background: var(--app-accent);
+  color: var(--app-accent-contrast);
 }
 
 .spotlight-card {
@@ -1369,7 +1402,7 @@ a.kpi-main-val:hover {
 .cadence-badge--green,
 .health-release-badge--green {
   background-color: #e6f4ea;
-  color: #137333;
+  color: var(--app-status-success-text);
   border: 1px solid #ceead6;
 }
 
@@ -1378,7 +1411,7 @@ a.kpi-main-val:hover {
 .health-triage-badge--yellow,
 .health-release-badge--yellow {
   background-color: #fef7e0;
-  color: #b06000;
+  color: var(--app-status-warning-text);
   border: 1px solid #fce8b2;
 }
 
@@ -1387,7 +1420,7 @@ a.kpi-main-val:hover {
 .health-triage-badge--red,
 .health-release-badge--red {
   background-color: #fce8e6;
-  color: #c5221f;
+  color: var(--app-status-error-text);
   border: 1px solid #fad2cf;
 }
 
@@ -1431,22 +1464,18 @@ a.kpi-main-val:hover {
 
 .project-name-link:hover {
   text-decoration: underline;
-  color: #0066cc;
+  color: var(--app-accent);
 }
 
 /* Dark mode adjustments for badges, pills, and deltas */
-html.is-dark .kpi-delta--positive {
-  color: #6ddf8d;
-}
 
-html.is-dark .kpi-delta--negative {
-  color: #ff6b7a;
-}
+
+
 
 html.is-dark .dash-pill--neutral {
-  background-color: #232834;
-  color: #c7c7c7;
-  border-color: #4b5563;
+  background-color: var(--app-surface-muted);
+  color: var(--app-text-muted);
+  border-color: var(--app-border);
 }
 
 html.is-dark .dash-pill--green,

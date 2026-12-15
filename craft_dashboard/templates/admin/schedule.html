@@ -68,21 +68,21 @@
           </td>
           <td>
             {% if entry.consecutive_failures > 0 %}
-            <span style="color:var(--color-error, #c0392b);" title="{{ entry.last_error or '' }}">{{ entry.consecutive_failures }}</span>
+            <span style="color:var(--app-status-error-text);" title="{{ entry.last_error or '' }}">{{ entry.consecutive_failures }}</span>
             {% else %}
             0
             {% endif %}
           </td>
           <td>
             {% if entry.open_poll_consecutive_failures > 0 %}
-            <span style="color:var(--app-caution, #e67e22);" title="{{ entry.open_poll_last_error or '' }}">{{ entry.open_poll_consecutive_failures }}</span>
+            <span style="color:var(--app-status-warning-text);" title="{{ entry.open_poll_last_error or '' }}">{{ entry.open_poll_consecutive_failures }}</span>
             {% else %}
             0
             {% endif %}
           </td>
           <td>
             {% if entry.recent_failures_24h > 0 %}
-            <span style="color:var(--app-caution, #e67e22);" title="Last error: {{ entry.recent_last_error or '' }}">{{ entry.recent_failures_24h }} ⚠</span>
+            <span style="color:var(--app-status-warning-text);" title="Last error: {{ entry.recent_last_error or '' }}">{{ entry.recent_failures_24h }} ⚠</span>
             {% else %}
             0
             {% endif %}

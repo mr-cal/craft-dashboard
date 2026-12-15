@@ -35,9 +35,7 @@ class TestFrontendAssets:
         contents = (ROOT / "craft_dashboard/static/css/custom.css").read_text()
 
         assert "html.is-dark .dash-pill--green" in contents
-        assert "html.is-dark .kpi-delta--positive" in contents
         assert "html.is-dark .similarity-fill" in contents
-        assert "html.is-dark .multiselect__badge" in contents
         # No legacy marker class, no Vanilla variable remaps, no
         # prefers-color-scheme duplication, no paper-theme dependency.
         assert "is-dark-theme" not in contents

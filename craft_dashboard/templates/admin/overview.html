@@ -88,13 +88,13 @@
           </td>
           <td>
             {% if run.status == "failed" %}
-            <span style="color: var(--color-error, #c0392b); font-weight: 600;">{{ run.status }}</span>
+            <span style="color: var(--app-status-error-text); font-weight: 600;">{{ run.status }}</span>
             {% elif run.status == "interrupted" %}
-            <span style="color: var(--app-caution, #e67e22);" title="Process was killed mid-run (container restart or OOM)">{{ run.status }}</span>
+            <span style="color: var(--app-status-warning-text);" title="Process was killed mid-run (container restart or OOM)">{{ run.status }}</span>
             {% elif run.status == "running" %}
-            <span style="color: var(--color-warning, #e67e22);">{{ run.status }}</span>
+            <span style="color: var(--app-status-warning-text);">{{ run.status }}</span>
             {% elif run.errors %}
-            <span style="color: var(--color-warning, #e67e22);" title="Completed with errors">{{ run.status }} ⚠</span>
+            <span style="color: var(--app-status-warning-text);" title="Completed with errors">{{ run.status }} ⚠</span>
             {% else %}
             {{ run.status }}
             {% endif %}
@@ -121,7 +121,7 @@
           </td>
         </tr>
         <tr class="run-detail-row" id="run-detail-{{ run.id }}" style="display: none;">
-          <td colspan="7" id="run-detail-content-{{ run.id }}" style="padding: 0.5rem 1rem 1rem; background: var(--color-mid-light, #f5f5f5);"></td>
+          <td colspan="7" id="run-detail-content-{{ run.id }}" style="padding: 0.5rem 1rem 1rem; background: var(--app-surface-muted);"></td>
         </tr>
         {% endfor %}
       </tbody>
@@ -247,21 +247,21 @@
           <td style="font-size: 0.875rem;">
             {% if entry.consecutive_failures > 0 or entry.open_poll_consecutive_failures > 0 %}
               {% if entry.consecutive_failures > 0 %}
-              <span style="color: var(--color-error, #c0392b);" title="Full refresh: {{ entry.last_error or 'error' }}">
+              <span style="color: var(--app-status-error-text);" title="Full refresh: {{ entry.last_error or 'error' }}">
                 Full: {{ entry.consecutive_failures }}
               </span>
               {% endif %}
               {% if entry.open_poll_consecutive_failures > 0 %}
-              <span style="color: var(--app-caution, #e67e22);" title="Open poll: {{ entry.open_poll_last_error or 'error' }}">
+              <span style="color: var(--app-status-warning-text);" title="Open poll: {{ entry.open_poll_last_error or 'error' }}">
                 Poll: {{ entry.open_poll_consecutive_failures }}
               </span>
               {% endif %}
             {% elif entry.recent_failures_24h > 0 %}
-              <span style="color: var(--app-caution, #e67e22);" title="Recovered. {{ entry.recent_failures_24h }} error{{ 's' if entry.recent_failures_24h != 1 else '' }} in last 24h. Last: {{ entry.recent_last_error or '' }}">
+              <span style="color: var(--app-status-warning-text);" title="Recovered. {{ entry.recent_failures_24h }} error{{ 's' if entry.recent_failures_24h != 1 else '' }} in last 24h. Last: {{ entry.recent_last_error or '' }}">
                 0 ({{ entry.recent_failures_24h }} in 24h ⚠)
               </span>
             {% else %}
-              <span style="color: var(--color-success, #27ae60);">0</span>
+              <span style="color: var(--app-status-success-text);">0</span>
             {% endif %}
           </td>
         </tr>

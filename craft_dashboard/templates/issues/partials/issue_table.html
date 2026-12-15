@@ -93,14 +93,14 @@
         <td data-col="{{ score_key }}">
           {% set sv = issue.get(score_key) if issue.get is defined else issue[score_key] %}
           {% if issue.state in ("closed", "merged") %}
-          <span class="score-badge" style="background:#ccc;color:#666;">-</span>
+          <span class="score-badge" style="background: var(--app-chip-background); color: var(--app-chip-text);">-</span>
           {% elif sv is not none %}
           {% set score_value = sv %}
           {% set score_name = score_labels.get(score_key, score_key) %}
           {% set score_inverted = score_key in inverted_scores %}
           {% include "components/score_badge.html" %}
           {% else %}
-          <span class="score-badge" style="background:#ccc;color:#666;">?</span>
+          <span class="score-badge" style="background: var(--app-chip-background); color: var(--app-chip-text);">?</span>
           {% endif %}
         </td>
         {% endfor %}

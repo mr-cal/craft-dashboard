@@ -366,13 +366,15 @@ class TestIssueTablePartial:
         )
         assert (
             response.text.count(
-                'class="score-badge" style="background:#ccc;color:#666;">-</span>'
+                'class="score-badge" style="background: var(--app-chip-background);'
+                ' color: var(--app-chip-text);">-</span>'
             )
             >= 2
         )
         assert (
             response.text.count(
-                'class="score-badge" style="background:#ccc;color:#666;">?</span>'
+                'class="score-badge" style="background: var(--app-chip-background);'
+                ' color: var(--app-chip-text);">?</span>'
             )
             >= 2
         )
