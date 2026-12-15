@@ -71,6 +71,7 @@ class TestIssueExport:
             labels=["bug", "core24"],
             created_at=datetime(2025, 1, 1, tzinfo=UTC),
             updated_at=datetime(2025, 1, 2, tzinfo=UTC),
+            closed_at=datetime(2025, 1, 3, tzinfo=UTC),
             author_is_maintainer=True,
             author_is_bot=False,
             actionability=72.5,
@@ -114,6 +115,7 @@ class TestIssueExport:
                 "labels": ["bug", "core24"],
                 "created_at": "2025-01-01T00:00:00+00:00",
                 "updated_at": "2025-01-02T00:00:00+00:00",
+                "closed_at": "2025-01-03T00:00:00+00:00",
                 "author_is_maintainer": True,
                 "author_is_bot": False,
                 "actionability": 72.5,
@@ -137,3 +139,84 @@ class TestIssueExport:
             items_per_page=0,
             llm_status="",
         )
+
+    def test_export_carries_total_count_header(self) -> None:
+        """X-Total-Count exposes the full match count for truncation detection."""
+        app = create_app()
+        app.dependency_overrides[get_db_session] = _override_issue_db_session
+        export_result = IssueQueryResult(
+            issues=[], total_count=3500, total_pages=1, page=1
+        )
+
+        with patch.object(
+            IssueRepository, "search", AsyncMock(return_value=export_result)
+        ):
+            with TestClient(app) as client:
+                response = client.get("/issues/export")
+
+        assert response.status_code == 200
+        assert response.headers["x-total-count"] == "3500"
+
+    def test_export_honors_per_page_and_page(self) -> None:
+        """per_page switches the export to bounded pagination honoring page."""
+        app = create_app()
+        app.dependency_overrides[get_db_session] = _override_issue_db_session
+
+        with patch.object(
+            IssueRepository,
+            "search",
+            AsyncMock(
+                return_value=IssueQueryResult(
+                    issues=[], total_count=0, total_pages=1, page=1
+                )
+            ),
+        ) as search:
+            with TestClient(app) as client:
+                client.get(
+                    "/issues/export?state=closed&type=pull_request&per_page=1000&page=3"
+                )
+
+        filters = search.await_args.args[0]
+        assert filters.items_per_page == 1000
+        assert filters.page == 3
+
+    def test_export_accepts_repository_max_page_size(self) -> None:
+        """per_page=MAX_ITEMS_PER_PAGE is valid: one page covers any project."""
+        app = create_app()
+        app.dependency_overrides[get_db_session] = _override_issue_db_session
+
+        with patch.object(
+            IssueRepository,
+            "search",
+            AsyncMock(
+                return_value=IssueQueryResult(
+                    issues=[], total_count=0, total_pages=1, page=1
+                )
+            ),
+        ) as search:
+            with TestClient(app) as client:
+                client.get("/issues/export?per_page=2000")
+
+        assert search.await_args.args[0].items_per_page == 2000
+
+    def test_export_invalid_per_page_falls_back_to_all(self) -> None:
+        """Unknown per_page values keep the historical unbounded behavior."""
+        app = create_app()
+        app.dependency_overrides[get_db_session] = _override_issue_db_session
+
+        for value in ("abc", "42", "-5"):
+            with (
+                patch.object(
+                    IssueRepository,
+                    "search",
+                    AsyncMock(
+                        return_value=IssueQueryResult(
+                            issues=[], total_count=0, total_pages=1, page=1
+                        )
+                    ),
+                ) as search,
+                TestClient(app) as client,
+            ):
+                client.get(f"/issues/export?per_page={value}")
+
+            assert search.await_args.args[0].items_per_page == 0

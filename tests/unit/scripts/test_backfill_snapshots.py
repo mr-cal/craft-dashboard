@@ -27,6 +27,7 @@ def _make_issue(
     author_is_maintainer: bool = False,
     author_is_bot: bool = False,
     labels: list[str] | None = None,
+    state: str | None = None,
 ) -> Issue:
     """Create a minimal Issue for compute_snapshot_for_date."""
     created_at = datetime.combine(
@@ -47,7 +48,9 @@ def _make_issue(
         external_id=f"test-{id(object())}",
         issue_type=issue_type,
         title="test",
-        state="open" if closed_at is None else "closed",
+        state=state
+        if state is not None
+        else ("open" if closed_at is None else "closed"),
         author="test-author",
         author_is_maintainer=author_is_maintainer,
         author_is_bot=author_is_bot,
@@ -98,6 +101,47 @@ class TestBotFieldsInSnapshot:
         ]
         result = backfill.compute_snapshot_for_date(issues, _SNAPSHOT_DATE)
         assert result["closed_prs_bots"] == 1
+
+    def test_merged_pr_counted_in_merged_and_closed(self) -> None:
+        """merged_prs is the merged subset of closed_prs on the same date."""
+        issues = [
+            _make_issue(
+                issue_type="pull_request",
+                created_days_ago=10,
+                closed_days_ago=0,
+                state="merged",
+            ),
+        ]
+        result = backfill.compute_snapshot_for_date(issues, _SNAPSHOT_DATE)
+        assert result["merged_prs"] == 1
+        assert result["closed_prs"] == 1
+
+    def test_closed_unmerged_pr_not_counted_as_merged(self) -> None:
+        """A PR closed without merging counts in closed_prs only."""
+        issues = [
+            _make_issue(
+                issue_type="pull_request",
+                created_days_ago=10,
+                closed_days_ago=0,
+                state="closed",
+            ),
+        ]
+        result = backfill.compute_snapshot_for_date(issues, _SNAPSHOT_DATE)
+        assert result["merged_prs"] == 0
+        assert result["closed_prs"] == 1
+
+    def test_merged_pr_bots_counted(self) -> None:
+        issues = [
+            _make_issue(
+                issue_type="pull_request",
+                author_is_bot=True,
+                created_days_ago=10,
+                closed_days_ago=0,
+                state="merged",
+            ),
+        ]
+        result = backfill.compute_snapshot_for_date(issues, _SNAPSHOT_DATE)
+        assert result["merged_prs_bots"] == 1
 
     def test_mixed_authors_correct_bot_counts(self) -> None:
         """Bot issues alongside maintainer and external issues."""

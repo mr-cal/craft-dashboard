@@ -55,11 +55,19 @@ class Snapshot(Base):
     closed_prs_external: Mapped[int] = mapped_column(Integer, default=0)
     closed_prs_internal: Mapped[int] = mapped_column(Integer, default=0)
 
+    # Merged PR counts (the subset of closed_prs whose state is "merged").
+    # Kept separate from closed_ so the trend charts' "closed" meaning —
+    # merged plus closed-unmerged — never shifts.
+    merged_prs: Mapped[int] = mapped_column(Integer, default=0)
+    merged_prs_external: Mapped[int] = mapped_column(Integer, default=0)
+    merged_prs_internal: Mapped[int] = mapped_column(Integer, default=0)
+
     # Bot counts
     open_issues_bots: Mapped[int] = mapped_column(Integer, default=0)
     open_prs_bots: Mapped[int] = mapped_column(Integer, default=0)
     closed_issues_bots: Mapped[int] = mapped_column(Integer, default=0)
     closed_prs_bots: Mapped[int] = mapped_column(Integer, default=0)
+    merged_prs_bots: Mapped[int] = mapped_column(Integer, default=0)
 
     # Opened counts (items created on the snapshot date)
     opened_issues: Mapped[int] = mapped_column(Integer, default=0)

@@ -25,6 +25,9 @@ class IssueView:
     labels: list[str] = field(default_factory=list)
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    # Merge time for merged PRs (GitHub sets closed_at == merged_at); close
+    # time for closed-unmerged PRs. None for open items.
+    closed_at: datetime | None = None
     author_is_maintainer: bool = False
     author_is_bot: bool = False
     actionability: float | None = None

@@ -515,6 +515,42 @@ class TestQueryIssuesFilters:
         assert len(issues) == 4
         assert total_pages == 1
 
+    async def test_search_returns_closed_at_for_merged_pr(
+        self, test_db_session
+    ) -> None:
+        """IssueView.closed_at carries the merge/close time from the DB row."""
+        project = await _add_project(test_db_session, name="snapcraft")
+        merged_at = FIXED_NOW - timedelta(days=2)
+        test_db_session.add(
+            make_issue(
+                project_id=project.id,
+                external_id="9",
+                issue_type="pull_request",
+                title="fix: sort libraries alphabetically",
+                state="merged",
+                closed_at=merged_at,
+                url="https://github.com/canonical/snapcraft/pull/9",
+            )
+        )
+        await test_db_session.commit()
+
+        issues, *_ = await _query(
+            test_db_session, project="snapcraft", state="merged", sort_by="title"
+        )
+
+        assert len(issues) == 1
+        # SQLite drops tzinfo on round-trip; production PostgreSQL keeps it.
+        assert issues[0].closed_at == merged_at.replace(tzinfo=None)
+
+    async def test_search_returns_none_closed_at_for_open_issues(
+        self, test_db_session
+    ) -> None:
+        await _seed_projects_and_issues(test_db_session)
+
+        issues, *_ = await _query(test_db_session, sort_by="title")
+
+        assert all(issue.closed_at is None for issue in issues)
+
     async def test_project_filter_returns_matching_project(
         self, test_db_session
     ) -> None:
@@ -1240,6 +1276,9 @@ class _SemanticSearchRow:
 
 class _FakeIssue:
     def __init__(self, **kwargs) -> None:
+        # closed_at is read by semantic_search()'s IssueView construction;
+        # rows that don't care about it behave like open items.
+        self.closed_at = kwargs.pop("closed_at", None)
         self.__dict__.update(kwargs)
 
 

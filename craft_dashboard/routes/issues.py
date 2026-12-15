@@ -22,7 +22,10 @@ from craft_dashboard.llm.evaluator import (
 from craft_dashboard.models.views import IssueFilters, IssueView
 from craft_dashboard.rate_limit import limiter, local_aware_limit
 from craft_dashboard.repositories.issue_link_repository import IssueLinkRepository
-from craft_dashboard.repositories.issue_repository import IssueRepository
+from craft_dashboard.repositories.issue_repository import (
+    MAX_ITEMS_PER_PAGE,
+    IssueRepository,
+)
 
 if TYPE_CHECKING:
     from fastapi.templating import Jinja2Templates
@@ -34,6 +37,10 @@ router = APIRouter(prefix="/issues", tags=["Issues"])
 VALID_PER_PAGE = {100, 250, 1000}
 PER_PAGE_ALL = 0  # sentinel for "show all"
 DEFAULT_PER_PAGE = 100
+
+# Export-sized pages: MAX_ITEMS_PER_PAGE is the repository's hard cap, so a
+# single export page can cover every closed PR of any tracked project.
+EXPORT_VALID_PER_PAGE = VALID_PER_PAGE | {MAX_ITEMS_PER_PAGE}
 
 # Semantic search only ever fires on explicit submit (Enter/search button,
 # not live-as-you-type), but it still calls an external OpenRouter embedding
@@ -152,7 +159,12 @@ def _build_issue_filters(
     per_page: int,
     llm_status: str,
 ) -> IssueFilters:
-    """Build normalized issue filters from route query parameters."""
+    """Build normalized issue filters from route query parameters.
+
+    ``per_page`` must already be normalized by the caller (the export route
+    allows larger page sizes than the issue list, so the shared list-page
+    valid set must not re-clamp it here).
+    """
     return IssueFilters(
         project=_normalize_project_filter(project),
         source=source,
@@ -163,7 +175,7 @@ def _build_issue_filters(
         sort_by=sort,
         page=page,
         search=search,
-        items_per_page=_normalize_per_page(per_page),
+        items_per_page=per_page,
         llm_status=llm_status,
     )
 
@@ -556,6 +568,24 @@ async def issue_detail(
     )
 
 
+def _normalize_export_per_page(value: str) -> int:
+    """Parse an export per_page value; empty or invalid means "All".
+
+    The export historically ignored per_page entirely (always unbounded), so
+    anything unparseable falls back to that behavior rather than to the
+    issue-list default.
+    """
+    if not value:
+        return PER_PAGE_ALL
+    try:
+        parsed = int(value)
+    except ValueError:
+        return PER_PAGE_ALL
+    if parsed in EXPORT_VALID_PER_PAGE or parsed == PER_PAGE_ALL:
+        return parsed
+    return PER_PAGE_ALL
+
+
 @router.get("/export")
 async def issue_export(
     request: Request,
@@ -573,8 +603,15 @@ async def issue_export(
     scores: str = Query(DEFAULT_SCORES, alias="scores"),
     llm_status: str = Query("", alias="llm_status"),
 ) -> JSONResponse:
-    """Export all matching issues as JSON."""
-    del scores, per_page
+    """Export all matching issues as JSON.
+
+    Without per_page this stays unbounded (capped server-side at
+    MAX_ITEMS_PER_PAGE rows, unchanged). With per_page the response is that
+    page of a bounded pagination, so large result sets can be walked with
+    page=1,2,.... X-Total-Count always carries the full match count either
+    way, so unbounded responses' truncation is detectable.
+    """
+    del scores
 
     filters = _build_issue_filters(
         project=project,
@@ -586,7 +623,7 @@ async def issue_export(
         sort=sort,
         page=page,
         search=search,
-        per_page=PER_PAGE_ALL,
+        per_page=_normalize_export_per_page(per_page),
         llm_status=llm_status,
     )
     repo = IssueRepository(session, filtered_issues=get_config(request).filtered_issues)
@@ -595,5 +632,8 @@ async def issue_export(
 
     return JSONResponse(
         payload,
-        headers={"Content-Disposition": 'attachment; filename="issues-export.json"'},
+        headers={
+            "Content-Disposition": 'attachment; filename="issues-export.json"',
+            "X-Total-Count": str(result.total_count),
+        },
     )

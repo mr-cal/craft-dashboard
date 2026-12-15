@@ -88,6 +88,10 @@ class TestComputeSnapshotCounts:
             "closed_prs_internal": 0,
             "closed_issues_bots": 0,
             "closed_prs_bots": 0,
+            "merged_prs": 0,
+            "merged_prs_external": 0,
+            "merged_prs_internal": 0,
+            "merged_prs_bots": 0,
             "opened_issues": 0,
             "opened_prs": 0,
             "opened_issues_external": 0,
@@ -180,6 +184,68 @@ class TestComputeSnapshotCounts:
         assert result["open_prs"] == 2
         assert result["open_prs_external"] == 1
         assert result["open_prs_internal"] == 1
+
+    def test_merged_prs_counted_separately_from_closed(self) -> None:
+        """merged_prs counts only merged PRs; closed_prs still counts both."""
+        issues = [
+            _issue("merged", issue_type="pull_request", closed_days_ago=0),
+            _issue("closed", issue_type="pull_request", closed_days_ago=0),
+            # Merged yesterday: outside today's closed/merged counts.
+            _issue("merged", issue_type="pull_request", closed_days_ago=1),
+        ]
+
+        result = compute_snapshot_counts(issues=issues, maintainers=set(), today=_TODAY)
+
+        assert result["merged_prs"] == 1
+        # Unchanged meaning: merged + closed-unmerged closed today.
+        assert result["closed_prs"] == 2
+
+    def test_merged_prs_counts_by_author_role(self) -> None:
+        """Merged PRs split by maintainer/bot/external like closed counts."""
+        issues = [
+            _issue(
+                "merged", issue_type="pull_request", closed_days_ago=0, author="mr-cal"
+            ),
+            _issue(
+                "merged",
+                issue_type="pull_request",
+                closed_days_ago=0,
+                author="dep-bot",
+                author_is_bot=True,
+            ),
+            _issue(
+                "merged",
+                issue_type="pull_request",
+                closed_days_ago=0,
+                author="contributor",
+            ),
+        ]
+
+        result = compute_snapshot_counts(
+            issues=issues, maintainers={"mr-cal"}, bots={"dep-bot"}, today=_TODAY
+        )
+
+        assert result["merged_prs_internal"] == 1
+        assert result["merged_prs_bots"] == 1
+        assert result["merged_prs_external"] == 1
+
+    def test_merged_prs_ignored_on_other_days(self) -> None:
+        """A PR merged on an earlier day counts on that day only."""
+        issues = [_issue("merged", issue_type="pull_request", closed_days_ago=5)]
+
+        result = compute_snapshot_counts(issues=issues, maintainers=set(), today=_TODAY)
+
+        assert result["merged_prs"] == 0
+        assert result["closed_prs"] == 0
+
+    def test_merged_issue_type_does_not_crash(self) -> None:
+        """A hypothetical merged *issue* must not KeyError on merged_issues."""
+        issues = [_issue("merged", issue_type="issue", closed_days_ago=0)]
+
+        result = compute_snapshot_counts(issues=issues, maintainers=set(), today=_TODAY)
+
+        assert result["merged_prs"] == 0
+        assert result["closed_issues"] == 1
 
     def test_median_age_single_issue(self) -> None:
         """One open issue created 100 days ago -> median_issue_age == 100."""

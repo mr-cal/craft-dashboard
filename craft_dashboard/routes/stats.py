@@ -47,6 +47,10 @@ _SCALAR_KEYS = [
     "closed_external",
     "closed_internal",
     "closed_bots",
+    "merged_prs",
+    "merged_prs_external",
+    "merged_prs_internal",
+    "merged_prs_bots",
     "opened_issues",
     "opened_prs",
     "opened_issues_external",
@@ -535,6 +539,10 @@ async def trends_all_data(
             Snapshot.closed_prs_internal,
             Snapshot.closed_issues_bots,
             Snapshot.closed_prs_bots,
+            Snapshot.merged_prs,
+            Snapshot.merged_prs_external,
+            Snapshot.merged_prs_internal,
+            Snapshot.merged_prs_bots,
             Snapshot.opened_issues,
             Snapshot.opened_prs,
             Snapshot.opened_issues_external,
@@ -590,6 +598,10 @@ async def trends_all_data(
                 "closed_external": [],
                 "closed_internal": [],
                 "closed_bots": [],
+                "merged_prs": [],
+                "merged_prs_external": [],
+                "merged_prs_internal": [],
+                "merged_prs_bots": [],
                 "opened_issues": [],
                 "opened_prs": [],
                 "opened_issues_external": [],
@@ -653,6 +665,10 @@ async def trends_all_data(
         projects[name]["closed_bots"].append(
             row.closed_issues_bots + row.closed_prs_bots
         )
+        projects[name]["merged_prs"].append(row.merged_prs)
+        projects[name]["merged_prs_external"].append(row.merged_prs_external)
+        projects[name]["merged_prs_internal"].append(row.merged_prs_internal)
+        projects[name]["merged_prs_bots"].append(row.merged_prs_bots)
         projects[name]["opened_issues"].append(row.opened_issues)
         projects[name]["opened_prs"].append(row.opened_prs)
         projects[name]["opened_issues_external"].append(row.opened_issues_external)

@@ -133,6 +133,10 @@ def compute_snapshot_counts(
         "closed_prs_internal": 0,
         "closed_issues_bots": 0,
         "closed_prs_bots": 0,
+        "merged_prs": 0,
+        "merged_prs_external": 0,
+        "merged_prs_internal": 0,
+        "merged_prs_bots": 0,
         "opened_issues": 0,
         "opened_prs": 0,
         "opened_issues_external": 0,
@@ -211,6 +215,18 @@ def compute_snapshot_counts(
                 is_bot=is_bot,
                 prefix="closed",
             )
+            # Merged PRs are a subset of closed; track them separately so
+            # "landed" can be told apart from "abandoned" without changing
+            # what closed_prs has always meant. Issues never merge, and the
+            # counts dict has no merged_issues keys.
+            if issue["state"] == "merged" and issue["issue_type"] == "pull_request":
+                _increment_counts(
+                    counts,
+                    issue_type=issue["issue_type"],
+                    is_internal=is_internal,
+                    is_bot=is_bot,
+                    prefix="merged",
+                )
 
     median_sources = {
         "median_issue_age": date_buckets["issue_all"],
