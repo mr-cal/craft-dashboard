@@ -26,6 +26,12 @@ from craft_dashboard.config import load_config
 from craft_dashboard.database import get_engine, get_session_factory
 from craft_dashboard.dependencies import get_db_session, set_session_factory
 from craft_dashboard.models.collection_run import CollectionRun
+from craft_dashboard.project_names import (
+    is_launchpad_db_name,
+    is_launchpad_slug,
+    launchpad_base_name,
+    launchpad_slug,
+)
 from craft_dashboard.rate_limit import limiter as eval_api_limiter
 from craft_dashboard.routes.admin import router as admin_router
 from craft_dashboard.routes.ci import router as ci_router
@@ -161,8 +167,8 @@ def _ref_external_url(ref: str | None) -> str | None:
     prefix, _, external_id = ref.rpartition("#")
     if not prefix or not external_id:
         return None
-    if "(launchpad)" in prefix or prefix.endswith("-launchpad"):
-        lp_name = prefix.replace("(launchpad)", "").removesuffix("-launchpad").strip()
+    if is_launchpad_db_name(prefix) or is_launchpad_slug(prefix):
+        lp_name = launchpad_base_name(prefix)
         return f"https://bugs.launchpad.net/{lp_name}/+bug/{external_id}"
     project_name = prefix.rsplit("/", 1)[-1].strip()
     org = prefix.rsplit("/", 1)[0].strip() if "/" in prefix else "canonical"
@@ -199,8 +205,8 @@ def _local_datetime(value: datetime | str | None, empty: str = "—") -> str:
 def _urlencode_project_path(s: object) -> str:
     """Encode path segments for URLs, mapping known aliases to clean slugs."""
     val = str(s)
-    if val == "snapcraft (launchpad)":
-        return "snapcraft-launchpad"
+    if is_launchpad_db_name(val):
+        return launchpad_slug(val)
     return _url_quote(val, safe="")
 
 

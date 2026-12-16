@@ -20,6 +20,12 @@ from craft_dashboard.llm.evaluator import (
     current_version_for_item,
 )
 from craft_dashboard.models.views import IssueFilters, IssueView
+from craft_dashboard.project_names import (
+    is_launchpad_db_name,
+    is_launchpad_slug,
+    launchpad_base_name,
+    launchpad_db_name,
+)
 from craft_dashboard.rate_limit import limiter, local_aware_limit
 from craft_dashboard.repositories.issue_link_repository import IssueLinkRepository
 from craft_dashboard.repositories.issue_repository import (
@@ -121,8 +127,8 @@ def _parse_per_page(value: str) -> int:
 
 def _normalize_project_param(project: str) -> str:
     """Map URL slug back to the database project name."""
-    if project == "snapcraft-launchpad":
-        return "snapcraft (launchpad)"
+    if is_launchpad_slug(project):
+        return launchpad_db_name(project)
     return project
 
 
@@ -131,7 +137,7 @@ def _is_legacy_launchpad_project(project: str) -> bool:
     cleaned = (
         project.replace("%20", " ").replace("%28", "(").replace("%29", ")").strip()
     )
-    return cleaned == "snapcraft (launchpad)"
+    return is_launchpad_db_name(cleaned)
 
 
 def _normalize_project_filter(project_param: str) -> str:
@@ -139,9 +145,7 @@ def _normalize_project_filter(project_param: str) -> str:
     if not project_param:
         return ""
     parts = [p.strip() for p in project_param.split(",")]
-    normalized = [
-        "snapcraft (launchpad)" if p == "snapcraft-launchpad" else p for p in parts
-    ]
+    normalized = [launchpad_db_name(p) if is_launchpad_slug(p) else p for p in parts]
     return ",".join(normalized)
 
 
@@ -362,7 +366,7 @@ def _build_original_issue_url(issue: dict[str, Any]) -> str:
     if issue.get("url"):
         return issue["url"]
     if issue.get("source") == "launchpad":
-        lp_name = issue["project_name"].removesuffix(" (launchpad)")
+        lp_name = launchpad_base_name(issue["project_name"])
         return f"https://bugs.launchpad.net/{lp_name}/+bug/{issue['external_id']}"
     path_segment = (
         "pull"

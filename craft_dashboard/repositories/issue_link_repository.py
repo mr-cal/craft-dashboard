@@ -12,6 +12,7 @@ from craft_dashboard.models.issue import Issue
 from craft_dashboard.models.issue_link import LINK_KINDS, IssueLink
 from craft_dashboard.models.llm_evaluation import LLMEvaluation
 from craft_dashboard.models.project import Project
+from craft_dashboard.project_names import is_launchpad_slug, launchpad_db_name
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -154,8 +155,8 @@ class IssueLinkRepository:
         if not prefix or not external_id:
             return None, ref
         project_name = prefix.rsplit("/", 1)[-1].strip()
-        if project_name == "snapcraft-launchpad":
-            project_name = "snapcraft (launchpad)"
+        if is_launchpad_slug(project_name):
+            project_name = launchpad_db_name(project_name)
 
         query = (
             select(Issue.id, Project.name)
