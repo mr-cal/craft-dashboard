@@ -16,6 +16,10 @@ request.
 concerns it coordinates live in sibling modules:
 
 - `github_graphql.py` — GraphQL queries and pagination.
+- `github_rate_limit.py` — API budget checks (`check_rate_limit`) and the
+  sleep-or-raise wait policy (`wait_for_rate_limit`).
+- `github_reconcile.py` — closing stored open items that left GitHub's open
+  set, including the bounded NOT_FOUND lifecycle.
 - `github_rest.py` — REST fetches for comments, PR details, closing
   references, and tag comparison.
 - `github_adapters.py` — GraphQL nodes presented with the PyGithub read

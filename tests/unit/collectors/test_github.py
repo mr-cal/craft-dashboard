@@ -1067,7 +1067,7 @@ class TestCollectIssuesGraphQLOpenPath:
         session.commit = AsyncMock()
 
         fetch_states = mocker.patch(
-            "craft_dashboard.collectors.github.fetch_issue_states",
+            "craft_dashboard.collectors.github_reconcile.fetch_issue_states",
             return_value={
                 102: {
                     "state": "closed",
@@ -1128,7 +1128,7 @@ class TestCollectIssuesGraphQLOpenPath:
 
         merged_time = datetime(2025, 1, 5, 12, 0, tzinfo=UTC)
         fetch_states = mocker.patch(
-            "craft_dashboard.collectors.github.fetch_issue_states",
+            "craft_dashboard.collectors.github_reconcile.fetch_issue_states",
             return_value={
                 200: {
                     "state": "merged",
@@ -1192,7 +1192,7 @@ class TestCollectIssuesGraphQLOpenPath:
 
         closed_time = datetime(2025, 1, 5, 12, 0, tzinfo=UTC)
         mocker.patch(
-            "craft_dashboard.collectors.github.fetch_issue_states",
+            "craft_dashboard.collectors.github_reconcile.fetch_issue_states",
             return_value={
                 200: {
                     "state": "merged",
@@ -1251,7 +1251,7 @@ class TestCollectIssuesGraphQLOpenPath:
         session.commit = AsyncMock()
 
         mocker.patch(
-            "craft_dashboard.collectors.github.fetch_issue_states",
+            "craft_dashboard.collectors.github_reconcile.fetch_issue_states",
             return_value={
                 200: {
                     "state": "merged",
@@ -1310,7 +1310,7 @@ class TestCollectIssuesGraphQLOpenPath:
 
         # GitHub resolves nothing: the alias-level NOT_FOUND skips the number.
         mocker.patch(
-            "craft_dashboard.collectors.github.fetch_issue_states",
+            "craft_dashboard.collectors.github_reconcile.fetch_issue_states",
             return_value={},
         )
         update_metadata = mocker.patch(

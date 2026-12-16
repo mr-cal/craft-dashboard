@@ -5,7 +5,7 @@ import logging
 import time
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import github
 import sqlalchemy as sa
@@ -14,7 +14,6 @@ from github import Github, GithubException
 from github.Issue import Issue as GHIssue
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from craft_dashboard.collectors import RateLimitError
 from craft_dashboard.collectors import github_issue_store as store
 from craft_dashboard.collectors import github_release_store as release_store
 from craft_dashboard.collectors.github_adapters import (
@@ -24,7 +23,6 @@ from craft_dashboard.collectors.github_adapters import (
 )
 from craft_dashboard.collectors.github_graphql import (
     _parse_graphql_datetime,
-    fetch_issue_states,
     paginated_issues,
     paginated_pull_requests,
     paginated_releases_and_branches,
@@ -36,6 +34,14 @@ from craft_dashboard.collectors.github_mapping import (
 from craft_dashboard.collectors.github_mapping import (
     classify_issue as _classify_issue,
 )
+from craft_dashboard.collectors.github_rate_limit import RateLimitStatus
+from craft_dashboard.collectors.github_rate_limit import (
+    check_rate_limit as _check_rate_limit,
+)
+from craft_dashboard.collectors.github_rate_limit import (
+    wait_for_rate_limit as _wait_for_rate_limit,
+)
+from craft_dashboard.collectors.github_reconcile import reconcile_dropped_open_items
 from craft_dashboard.collectors.github_releases import (
     select_best_tag,
     select_branches_to_track,
@@ -52,7 +58,6 @@ from craft_dashboard.collectors.github_rest import (
 from craft_dashboard.collectors.github_rest import (
     tag_on_main as _tag_on_main,
 )
-from craft_dashboard.llm.content_hash import compute_content_hash
 
 __all__ = ["GitHubCollector"]
 
@@ -64,23 +69,8 @@ if TYPE_CHECKING:
 _CollectedItem = GHIssue | GraphQLIssueAdapter | GraphQLPullRequestAdapter
 
 _PROGRESS_LOG_INTERVAL_SECONDS = 30
-_MAX_RATE_LIMIT_SLEEP_SECONDS = 180
 _REST_RATE_LIMIT_CHECK_INTERVAL = 25
 _MAX_REST_LOOKBACK_DAYS = 90
-# Consecutive reconcile passes a number can be NOT_FOUND before the stored row
-# is closed as deleted/transferred. Three passes ≈ 30 minutes of open passes.
-_NOT_FOUND_CLOSE_THRESHOLD = 3
-
-
-class RateLimitStatus(TypedDict):
-    """Snapshot of both REST (core) and GraphQL API rate-limit budgets."""
-
-    core_remaining: int
-    core_limit: int
-    core_reset: datetime | None
-    graphql_remaining: int
-    graphql_limit: int
-    graphql_reset: datetime | None
 
 
 class GitHubCollector:
@@ -161,62 +151,7 @@ class GitHubCollector:
 
     def check_rate_limit(self) -> RateLimitStatus:
         """Check GitHub REST (core) and GraphQL API rate limit status."""
-        # get_rate_limit is deprecated and just forwards here.
-        overview = self.gh.current_rate_limits.update()
-        core = overview.resources.core
-        gql_remaining = int(overview.resources.graphql.remaining)
-        gql_limit = int(overview.resources.graphql.limit)
-        gql_reset = cast(datetime | None, overview.resources.graphql.reset)
-
-        # REST /rate_limit endpoint often lags behind actual GraphQL quota.
-        # Query GraphQL rateLimit directly to obtain authoritative remaining/reset values.
-        if hasattr(self.gh, "requester") and hasattr(
-            self.gh.requester, "graphql_query"
-        ):
-            try:
-                _headers, res = self.gh.requester.graphql_query(
-                    "query { rateLimit { limit remaining resetAt } }", {}
-                )
-                if isinstance(res, dict):
-                    rl_data = res.get("data", {})
-                    if isinstance(rl_data, dict):
-                        rl_block = rl_data.get("rateLimit", {})
-                        if isinstance(rl_block, dict):
-                            if "remaining" in rl_block and isinstance(
-                                rl_block["remaining"], int
-                            ):
-                                gql_remaining = rl_block["remaining"]
-                            if "limit" in rl_block and isinstance(
-                                rl_block["limit"], int
-                            ):
-                                gql_limit = rl_block["limit"]
-                            if rl_block.get("resetAt") and isinstance(
-                                rl_block["resetAt"], str
-                            ):
-                                gql_reset = datetime.fromisoformat(
-                                    rl_block["resetAt"].replace("Z", "+00:00")
-                                )
-            except Exception as exc:  # noqa: BLE001 - fallback to REST overview or headers on any GraphQL error
-                headers = getattr(exc, "headers", None)
-                if isinstance(headers, dict):
-                    raw_rem = headers.get("x-ratelimit-remaining")
-                    if isinstance(raw_rem, str | int) and str(raw_rem).isdigit():
-                        gql_remaining = int(raw_rem)
-                    raw_lim = headers.get("x-ratelimit-limit")
-                    if isinstance(raw_lim, str | int) and str(raw_lim).isdigit():
-                        gql_limit = int(raw_lim)
-                    raw_reset = headers.get("x-ratelimit-reset")
-                    if isinstance(raw_reset, str | int) and str(raw_reset).isdigit():
-                        gql_reset = datetime.fromtimestamp(int(raw_reset), tz=UTC)
-
-        return {
-            "core_remaining": int(core.remaining),
-            "core_limit": int(core.limit),
-            "core_reset": cast(datetime | None, core.reset),
-            "graphql_remaining": gql_remaining,
-            "graphql_limit": gql_limit,
-            "graphql_reset": gql_reset,
-        }
+        return _check_rate_limit(self.gh)
 
     def wait_for_rate_limit(
         self,
@@ -232,49 +167,9 @@ class GitHubCollector:
                 Defaults to 100 for core and 20 for graphql.
 
         """
-        effective_threshold = (
-            threshold if threshold is not None else (100 if resource == "core" else 20)
-        )
-        quota = self.check_rate_limit()
-        if resource == "core":
-            remaining = quota["core_remaining"]
-            limit = quota["core_limit"]
-            reset_at = quota["core_reset"]
-        else:
-            remaining = quota["graphql_remaining"]
-            limit = quota["graphql_limit"]
-            reset_at = quota["graphql_reset"]
-
-        if remaining >= effective_threshold:
-            return
-
-        if reset_at is None:
-            raise RateLimitError(resource=resource, remaining=remaining, limit=limit)
-
-        reset_time = (
-            reset_at.replace(tzinfo=UTC) if reset_at.tzinfo is None else reset_at
-        )
-        sleep_seconds = max(0, int((reset_time - datetime.now(UTC)).total_seconds()))
-        if sleep_seconds == 0:
-            return
-
-        if sleep_seconds > _MAX_RATE_LIMIT_SLEEP_SECONDS:
-            raise RateLimitError(
-                resource=resource,
-                remaining=remaining,
-                limit=limit,
-                reset_at=reset_time,
-            )
-
-        logger.warning(
-            "GitHub %s rate limit low (%d/%d remaining); sleeping for %ds until %s",
-            resource,
-            remaining,
-            limit,
-            sleep_seconds,
-            reset_time.isoformat(),
-        )
-        time.sleep(sleep_seconds)
+        # Pass self.check_rate_limit() rather than querying inside the module
+        # function so subclasses/tests can override the quota source.
+        _wait_for_rate_limit(self.check_rate_limit(), resource, threshold)
 
     async def _open_issue_source(
         self,
@@ -577,176 +472,6 @@ class GitHubCollector:
 
         return comments, extra_metadata
 
-    async def _reconcile_dropped_open_items(
-        self,
-        repo_name: str,
-        project_id: int,
-        session: AsyncSession,
-        seen_open_external_ids: set[str],
-        collection_run_id: int | None,
-    ) -> int:
-        """Close out issues that are stored as open but are gone from GitHub's open set.
-
-        Args:
-            repo_name: Repository name (without org prefix).
-            project_id: The database ID of the project.
-            session: An async SQLAlchemy session.
-            seen_open_external_ids: External IDs observed in this pass.
-            collection_run_id: ID of the current collection run.
-
-        Returns:
-            The number of issues reconciled to a closed or merged state.
-
-        """
-        db_open_ids = await store.fetch_open_external_ids(session, project_id)
-        missing_ids = db_open_ids - seen_open_external_ids
-        if not missing_ids:
-            return 0
-
-        missing_numbers = [int(eid) for eid in missing_ids if eid.isdigit()]
-        logger.info(
-            "  %s/%s: reconciling %d dropped open items: %s",
-            self.org,
-            repo_name,
-            len(missing_numbers),
-            missing_numbers,
-        )
-        reconciled = await asyncio.to_thread(
-            fetch_issue_states, self.gh.requester, self.org, repo_name, missing_numbers
-        )
-        now_utc = datetime.now(UTC)
-        count = 0
-        for num, status in reconciled.items():
-            raw_state = status["state"]
-            if raw_state == "open":
-                continue
-            # Trust the raw state over merged_at: a field-level partial error
-            # can null mergedAt while GitHub still reports MERGED, and the
-            # old bool(merged_at) check wrote that as closed-unmerged.
-            is_merged = raw_state == "merged"
-            # mark_issue_closed requires a non-optional closed_at, so a
-            # response with both timestamps nulled still has to produce one.
-            closed_at = status["merged_at"] or status["closed_at"] or now_utc
-            new_state = "merged" if is_merged else "closed"
-            new_change_type = "merged" if is_merged else "closed"
-            # Look up current issue fields to recompute content_hash and title for activity
-            issue_row = await store.fetch_issue_content(session, project_id, str(num))
-            curr_title = issue_row[0] if issue_row and issue_row[0] else ""
-            new_content_hash = (
-                compute_content_hash(
-                    curr_title,
-                    issue_row[1] if issue_row else None,
-                    new_state,
-                    issue_row[2] or [] if issue_row else [],
-                    comments=issue_row[3] or [] if issue_row else [],
-                    pr_details=issue_row[4] if issue_row else None,
-                )
-                if issue_row
-                else None
-            )
-            await store.mark_issue_closed(
-                session,
-                project_id=project_id,
-                external_id=str(num),
-                state=new_state,
-                closed_at=closed_at,
-                content_hash=new_content_hash,
-                last_fetched_at=now_utc,
-                collection_run_id=collection_run_id,
-            )
-            # Record activity entry for issue closure/merge
-            store.stage_issue_activity(
-                session,
-                project_id=project_id,
-                issue_number=num,
-                change_type=new_change_type,
-                title=curr_title[:200],
-                occurred_at=closed_at,
-                collection_run_id=collection_run_id,
-            )
-            count += 1
-
-        # Numbers GitHub cannot resolve at all (deleted, or transferred away):
-        # bounded lifecycle so they stop looping through reconcile forever.
-        # An unresolved alias is an alias-level NOT_FOUND — a live item's
-        # alias resolves even when individual fields are nulled by a partial
-        # error — so misses are consecutive by construction and need no
-        # reset when the item happens to resolve.
-        for num in missing_numbers:
-            if num in reconciled:
-                continue
-            count += await self._reconcile_not_found(
-                session, project_id, num, now_utc, collection_run_id
-            )
-        return count
-
-    async def _reconcile_not_found(
-        self,
-        session: AsyncSession,
-        project_id: int,
-        num: int,
-        now_utc: datetime,
-        collection_run_id: int | None,
-    ) -> int:
-        """Track a number GitHub cannot resolve; close it after N misses.
-
-        Returns 1 when the row was closed this pass, else 0.
-        """
-        issue_row = await store.fetch_issue_content(session, project_id, str(num))
-        if issue_row is None:
-            return 0
-        metadata = dict(issue_row[4] or {})
-        miss_count = int(metadata.get("reconcile_not_found_count", 0)) + 1
-        if miss_count < _NOT_FOUND_CLOSE_THRESHOLD:
-            metadata["reconcile_not_found_count"] = miss_count
-            await store.update_issue_metadata(
-                session,
-                project_id=project_id,
-                external_id=str(num),
-                metadata=metadata,
-            )
-            return 0
-        # Threshold reached: treat the item as gone. Close it at its last
-        # known activity so the time series stays truthful (no fake spike),
-        # and drop the counter — the row leaves the open set for good.
-        curr_title = issue_row[0] if issue_row[0] else ""
-        closed_at = issue_row[5] or now_utc
-        metadata.pop("reconcile_not_found_count", None)
-        new_content_hash = compute_content_hash(
-            curr_title,
-            issue_row[1],
-            "closed",
-            issue_row[2] or [],
-            comments=issue_row[3] or [],
-            pr_details=issue_row[4],
-        )
-        await store.mark_issue_closed(
-            session,
-            project_id=project_id,
-            external_id=str(num),
-            state="closed",
-            closed_at=closed_at,
-            content_hash=new_content_hash,
-            last_fetched_at=now_utc,
-            collection_run_id=collection_run_id,
-        )
-        await store.update_issue_metadata(
-            session,
-            project_id=project_id,
-            external_id=str(num),
-            metadata=metadata,
-        )
-        store.stage_issue_activity(
-            session,
-            project_id=project_id,
-            issue_number=num,
-            change_type="closed",
-            title=curr_title[:200],
-            occurred_at=closed_at,
-            collection_run_id=collection_run_id,
-        )
-        return 1
-
     async def collect_issues(
         self,
         repo_name: str,
@@ -876,10 +601,12 @@ class GitHubCollector:
         # In open mode, reconcile any issues/PRs that were open in our DB
         # but are no longer in GitHub's open set (meaning they were closed/merged).
         if state == "open" and not limit:
-            count += await self._reconcile_dropped_open_items(
+            count += await reconcile_dropped_open_items(
+                self.gh.requester,
+                self.org,
                 repo_name,
-                project_id,
                 session,
+                project_id,
                 seen_open_external_ids,
                 collection_run_id,
             )

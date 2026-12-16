@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import String, cast, func, select
 
-from craft_dashboard.collectors.github import GitHubCollector, RateLimitStatus
+from craft_dashboard.collectors.github import GitHubCollector
 from craft_dashboard.models.collection_run import CollectionRun, CollectionRunStatus
 from craft_dashboard.models.issue import Issue
 from craft_dashboard.models.issue_activity import IssueActivity
@@ -35,6 +35,8 @@ from craft_dashboard.settings import Settings
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    from craft_dashboard.collectors.github_rate_limit import RateLimitStatus
 
 
 _EVALUATION_SOURCES = {"llm", "evaluation"}

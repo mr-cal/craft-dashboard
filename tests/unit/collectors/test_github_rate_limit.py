@@ -96,8 +96,10 @@ class TestGitHubRateLimit:
         )
 
         with (
-            patch("craft_dashboard.collectors.github.datetime", FrozenDateTime),
-            patch("craft_dashboard.collectors.github.time.sleep") as sleep,
+            patch(
+                "craft_dashboard.collectors.github_rate_limit.datetime", FrozenDateTime
+            ),
+            patch("craft_dashboard.collectors.github_rate_limit.time.sleep") as sleep,
         ):
             collector.wait_for_rate_limit(resource="core", threshold=100)
 
@@ -119,8 +121,10 @@ class TestGitHubRateLimit:
         )
 
         with (
-            patch("craft_dashboard.collectors.github.datetime", FrozenDateTime),
-            patch("craft_dashboard.collectors.github.time.sleep") as sleep,
+            patch(
+                "craft_dashboard.collectors.github_rate_limit.datetime", FrozenDateTime
+            ),
+            patch("craft_dashboard.collectors.github_rate_limit.time.sleep") as sleep,
         ):
             collector.wait_for_rate_limit(resource="graphql", threshold=100)
 
@@ -140,8 +144,10 @@ class TestGitHubRateLimit:
         )
 
         with (
-            patch("craft_dashboard.collectors.github.datetime", FrozenDateTime),
-            patch("craft_dashboard.collectors.github.time.sleep") as sleep,
+            patch(
+                "craft_dashboard.collectors.github_rate_limit.datetime", FrozenDateTime
+            ),
+            patch("craft_dashboard.collectors.github_rate_limit.time.sleep") as sleep,
         ):
             collector.wait_for_rate_limit()
 
@@ -181,7 +187,9 @@ class TestGitHubRateLimit:
         )
 
         with (
-            patch("craft_dashboard.collectors.github.datetime", FrozenDateTime),
+            patch(
+                "craft_dashboard.collectors.github_rate_limit.datetime", FrozenDateTime
+            ),
             pytest.raises(RateLimitError, match="rate limit exhausted"),
         ):
             collector.wait_for_rate_limit(resource="core", threshold=100)
