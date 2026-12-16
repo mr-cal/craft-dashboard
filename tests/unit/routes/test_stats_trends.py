@@ -567,6 +567,43 @@ class TestTrendsClosedYearBug:
         assert response.json()["snapshot"]["year-bug"]["closed_issues_year"] == 365
 
 
+class TestTrendsClosedYearDateWindow:
+    """The year window is calendar-based, not row-count-based.
+
+    A sparse snapshot history (gaps from collector outages) must not widen the
+    "last year" window: rows older than 365 calendar days are excluded even
+    when the project has fewer than 365 snapshot rows in total. The contiguous
+    case above cannot tell the two conventions apart (rows == days); this one
+    can.
+    """
+
+    @pytest.fixture
+    async def seeded(self, test_db_session: AsyncSession) -> None:
+        project = _project("sparse", 10)
+        test_db_session.add(project)
+        await test_db_session.flush()
+        # 2023-01-01 is 374 days before the last snapshot (2024-01-10), so it
+        # falls outside the trailing-365-day window; the other two are inside.
+        test_db_session.add_all(
+            [
+                _snapshot(project.id, date(2023, 1, 1), closed_issues=1000),
+                _snapshot(project.id, date(2024, 1, 9), closed_issues=1),
+                _snapshot(project.id, date(2024, 1, 10), closed_issues=1),
+            ]
+        )
+        await test_db_session.commit()
+
+    def test_snapshot_closed_year_excludes_rows_older_than_365_days(
+        self, test_client: TestClient, seeded: None
+    ) -> None:
+        response = test_client.get("/stats/trends/all-data")
+
+        assert response.status_code == 200
+        # Row-count logic summed all 3 rows (1002) because n < 365; the date
+        # window keeps only the two snapshots inside the trailing year (2).
+        assert response.json()["snapshot"]["sparse"]["closed_issues_year"] == 2
+
+
 class TestBuildAllProjectsAggregate:
     def test_build_all_projects_aggregate_sums_scalars_and_averages_medians(
         self,

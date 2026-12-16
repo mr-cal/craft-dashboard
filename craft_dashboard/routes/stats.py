@@ -1,6 +1,7 @@
 """Stats routes for dependencies, releases, and trends."""
 
-from datetime import UTC, datetime
+from bisect import bisect_left
+from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -407,9 +408,14 @@ def _build_snapshot_dict(projects: dict[str, dict]) -> dict[str, dict]:
             continue
         idx = -1  # Last day
 
-        # Compute year-ago index (approximately 365 days back)
-        n = len(data["dates"])
-        year_start_idx = max(0, n - 365)
+        # Window the "year" totals by calendar date, not row count: a gap in
+        # the snapshot history (a collector outage) would otherwise silently
+        # widen the window past 365 days. dates are ISO strings in ascending
+        # order, so the cutoff is located with a bisect. A history shorter than
+        # a year sums everything (bisect returns 0), matching the old behaviour.
+        last_day = date.fromisoformat(data["dates"][-1])
+        year_cutoff = (last_day - timedelta(days=364)).isoformat()
+        year_start_idx = bisect_left(data["dates"], year_cutoff)
 
         # Sum closed issues/PRs over last year
         closed_issues_year = sum(data["closed_issues"][year_start_idx:])
