@@ -23,55 +23,69 @@ if TYPE_CHECKING:
 
 router = APIRouter(prefix="/stats", tags=["Stats"])
 
-_SCALAR_KEYS = [
-    "open_issues",
-    "open_prs",
-    "open_issues_external",
-    "open_prs_external",
-    "open_issues_internal",
-    "open_prs_internal",
-    "open_issues_bots",
-    "open_prs_bots",
-    "open",
-    "open_external",
-    "open_internal",
-    "open_bots",
-    "closed_issues",
-    "closed_prs",
-    "closed_issues_external",
-    "closed_prs_external",
-    "closed_issues_internal",
-    "closed_prs_internal",
-    "closed_issues_bots",
-    "closed_prs_bots",
-    "closed",
-    "closed_external",
-    "closed_internal",
-    "closed_bots",
-    "merged_prs",
-    "merged_prs_external",
-    "merged_prs_internal",
-    "merged_prs_bots",
-    "opened_issues",
-    "opened_prs",
-    "opened_issues_external",
-    "opened_prs_external",
-    "opened_issues_internal",
-    "opened_prs_internal",
-    "opened_issues_bots",
-    "opened_prs_bots",
-    "opened",
-    "opened_external",
-    "opened_internal",
-    "opened_bots",
-    "open_bugs",
-]
-# State-based keys are forward-filled in the all-projects aggregate
-# when a project is missing data for a date. Event-based keys (closed,
-# opened) zero-fill instead.
-_FORWARD_FILL_KEYS = frozenset(
-    k for k in _SCALAR_KEYS if k.startswith("open") and not k.startswith("opened")
-)
+# Each trends field maps an output key to the Snapshot columns it aggregates:
+# a single column is the value as-is; several columns are summed (e.g. "open"
+# = open_issues + open_prs). This one spec drives the SELECT columns, the
+# per-project series init/append in trends_all_data, and the scalar/median key
+# lists the all-projects aggregate sums — so adding a trends field is a single
+# line here rather than edits scattered across the payload assembly.
+_TREND_FIELDS: dict[str, tuple[str, ...]] = {
+    "open_issues": ("open_issues",),
+    "open_prs": ("open_prs",),
+    "open_issues_external": ("open_issues_external",),
+    "open_prs_external": ("open_prs_external",),
+    "open_issues_internal": ("open_issues_internal",),
+    "open_prs_internal": ("open_prs_internal",),
+    "open_issues_bots": ("open_issues_bots",),
+    "open_prs_bots": ("open_prs_bots",),
+    "open": ("open_issues", "open_prs"),
+    "open_external": ("open_issues_external", "open_prs_external"),
+    "open_internal": ("open_issues_internal", "open_prs_internal"),
+    "open_bots": ("open_issues_bots", "open_prs_bots"),
+    "median_issue_age": ("median_issue_age",),
+    "median_pr_age": ("median_pr_age",),
+    "nm_median_issue_age": ("nm_median_issue_age",),
+    "nm_median_pr_age": ("nm_median_pr_age",),
+    "median_issue_age_internal": ("median_issue_age_internal",),
+    "median_pr_age_internal": ("median_pr_age_internal",),
+    "median_issue_age_bots": ("median_issue_age_bots",),
+    "median_pr_age_bots": ("median_pr_age_bots",),
+    "median_age": ("median_age",),
+    "nm_median_age": ("nm_median_age",),
+    "median_age_internal": ("median_age_internal",),
+    "median_age_bots": ("median_age_bots",),
+    "closed_issues": ("closed_issues",),
+    "closed_prs": ("closed_prs",),
+    "closed_issues_external": ("closed_issues_external",),
+    "closed_prs_external": ("closed_prs_external",),
+    "closed_issues_internal": ("closed_issues_internal",),
+    "closed_prs_internal": ("closed_prs_internal",),
+    "closed_issues_bots": ("closed_issues_bots",),
+    "closed_prs_bots": ("closed_prs_bots",),
+    "closed": ("closed_issues", "closed_prs"),
+    "closed_external": ("closed_issues_external", "closed_prs_external"),
+    "closed_internal": ("closed_issues_internal", "closed_prs_internal"),
+    "closed_bots": ("closed_issues_bots", "closed_prs_bots"),
+    "merged_prs": ("merged_prs",),
+    "merged_prs_external": ("merged_prs_external",),
+    "merged_prs_internal": ("merged_prs_internal",),
+    "merged_prs_bots": ("merged_prs_bots",),
+    "opened_issues": ("opened_issues",),
+    "opened_prs": ("opened_prs",),
+    "opened_issues_external": ("opened_issues_external",),
+    "opened_prs_external": ("opened_prs_external",),
+    "opened_issues_internal": ("opened_issues_internal",),
+    "opened_prs_internal": ("opened_prs_internal",),
+    "opened_issues_bots": ("opened_issues_bots",),
+    "opened_prs_bots": ("opened_prs_bots",),
+    "opened": ("opened_issues", "opened_prs"),
+    "opened_external": ("opened_issues_external", "opened_prs_external"),
+    "opened_internal": ("opened_issues_internal", "opened_prs_internal"),
+    "opened_bots": ("opened_issues_bots", "opened_prs_bots"),
+    "open_bugs": ("open_bugs",),
+}
+# Median-age keys are rolled up by a weighted average rather than summed; the
+# remaining keys are summed in the all-projects aggregate.
 _MEDIAN_AGE_KEYS = [
     "median_issue_age",
     "median_pr_age",
@@ -86,6 +100,16 @@ _MEDIAN_AGE_KEYS = [
     "median_age_internal",
     "median_age_bots",
 ]
+_MEDIAN_KEY_SET = frozenset(_MEDIAN_AGE_KEYS)
+_SCALAR_KEYS = [k for k in _TREND_FIELDS if k not in _MEDIAN_KEY_SET]
+# The distinct Snapshot columns the spec reads, for the SELECT.
+_TREND_COLUMNS = tuple(sorted({col for cols in _TREND_FIELDS.values() for col in cols}))
+# State-based keys are forward-filled in the all-projects aggregate
+# when a project is missing data for a date. Event-based keys (closed,
+# opened) zero-fill instead.
+_FORWARD_FILL_KEYS = frozenset(
+    k for k in _SCALAR_KEYS if k.startswith("open") and not k.startswith("opened")
+)
 
 
 @router.get("", response_class=RedirectResponse)
@@ -521,47 +545,7 @@ async def trends_all_data(
         select(
             Project.name.label("project_name"),
             Snapshot.snapshot_date,
-            Snapshot.open_issues,
-            Snapshot.open_prs,
-            Snapshot.open_issues_external,
-            Snapshot.open_issues_internal,
-            Snapshot.open_prs_external,
-            Snapshot.open_prs_internal,
-            Snapshot.open_issues_bots,
-            Snapshot.open_prs_bots,
-            Snapshot.open_bugs,
-            Snapshot.median_issue_age,
-            Snapshot.median_pr_age,
-            Snapshot.nm_median_issue_age,
-            Snapshot.nm_median_pr_age,
-            Snapshot.median_issue_age_internal,
-            Snapshot.median_pr_age_internal,
-            Snapshot.median_issue_age_bots,
-            Snapshot.median_pr_age_bots,
-            Snapshot.median_age,
-            Snapshot.nm_median_age,
-            Snapshot.median_age_internal,
-            Snapshot.median_age_bots,
-            Snapshot.closed_issues,
-            Snapshot.closed_prs,
-            Snapshot.closed_issues_external,
-            Snapshot.closed_issues_internal,
-            Snapshot.closed_prs_external,
-            Snapshot.closed_prs_internal,
-            Snapshot.closed_issues_bots,
-            Snapshot.closed_prs_bots,
-            Snapshot.merged_prs,
-            Snapshot.merged_prs_external,
-            Snapshot.merged_prs_internal,
-            Snapshot.merged_prs_bots,
-            Snapshot.opened_issues,
-            Snapshot.opened_prs,
-            Snapshot.opened_issues_external,
-            Snapshot.opened_issues_internal,
-            Snapshot.opened_prs_external,
-            Snapshot.opened_prs_internal,
-            Snapshot.opened_issues_bots,
-            Snapshot.opened_prs_bots,
+            *[getattr(Snapshot, col) for col in _TREND_COLUMNS],
         )
         .join(Project, Snapshot.project_id == Project.id)
         .order_by(Project.display_order, Snapshot.snapshot_date)
@@ -571,134 +555,11 @@ async def trends_all_data(
     for row in result:
         name = row.project_name
         if name not in projects:
-            projects[name] = {
-                "dates": [],
-                "open_issues": [],
-                "open_prs": [],
-                "open_issues_external": [],
-                "open_prs_external": [],
-                "open_issues_internal": [],
-                "open_prs_internal": [],
-                "open_issues_bots": [],
-                "open_prs_bots": [],
-                "open": [],
-                "open_external": [],
-                "open_internal": [],
-                "open_bots": [],
-                "median_issue_age": [],
-                "median_pr_age": [],
-                "nm_median_issue_age": [],
-                "nm_median_pr_age": [],
-                "median_issue_age_internal": [],
-                "median_pr_age_internal": [],
-                "median_issue_age_bots": [],
-                "median_pr_age_bots": [],
-                "median_age": [],
-                "nm_median_age": [],
-                "median_age_internal": [],
-                "median_age_bots": [],
-                "closed_issues": [],
-                "closed_prs": [],
-                "closed_issues_external": [],
-                "closed_prs_external": [],
-                "closed_issues_internal": [],
-                "closed_prs_internal": [],
-                "closed_issues_bots": [],
-                "closed_prs_bots": [],
-                "closed": [],
-                "closed_external": [],
-                "closed_internal": [],
-                "closed_bots": [],
-                "merged_prs": [],
-                "merged_prs_external": [],
-                "merged_prs_internal": [],
-                "merged_prs_bots": [],
-                "opened_issues": [],
-                "opened_prs": [],
-                "opened_issues_external": [],
-                "opened_prs_external": [],
-                "opened_issues_internal": [],
-                "opened_prs_internal": [],
-                "opened_issues_bots": [],
-                "opened_prs_bots": [],
-                "opened": [],
-                "opened_external": [],
-                "opened_internal": [],
-                "opened_bots": [],
-                "open_bugs": [],
-            }
-        projects[name]["dates"].append(row.snapshot_date.isoformat())
-        projects[name]["open_issues"].append(row.open_issues)
-        projects[name]["open_prs"].append(row.open_prs)
-        projects[name]["open_issues_external"].append(row.open_issues_external)
-        projects[name]["open_prs_external"].append(row.open_prs_external)
-        projects[name]["open_issues_internal"].append(row.open_issues_internal)
-        projects[name]["open_prs_internal"].append(row.open_prs_internal)
-        projects[name]["open_issues_bots"].append(row.open_issues_bots)
-        projects[name]["open_prs_bots"].append(row.open_prs_bots)
-        projects[name]["open"].append(row.open_issues + row.open_prs)
-        projects[name]["open_external"].append(
-            row.open_issues_external + row.open_prs_external
-        )
-        projects[name]["open_internal"].append(
-            row.open_issues_internal + row.open_prs_internal
-        )
-        projects[name]["open_bots"].append(row.open_issues_bots + row.open_prs_bots)
-        projects[name]["median_issue_age"].append(row.median_issue_age)
-        projects[name]["median_pr_age"].append(row.median_pr_age)
-        projects[name]["nm_median_issue_age"].append(row.nm_median_issue_age)
-        projects[name]["nm_median_pr_age"].append(row.nm_median_pr_age)
-        projects[name]["median_issue_age_internal"].append(
-            row.median_issue_age_internal
-        )
-        projects[name]["median_pr_age_internal"].append(row.median_pr_age_internal)
-        projects[name]["median_issue_age_bots"].append(row.median_issue_age_bots)
-        projects[name]["median_pr_age_bots"].append(row.median_pr_age_bots)
-        projects[name]["median_age"].append(row.median_age)
-        projects[name]["nm_median_age"].append(row.nm_median_age)
-        projects[name]["median_age_internal"].append(row.median_age_internal)
-        projects[name]["median_age_bots"].append(row.median_age_bots)
-        projects[name]["closed_issues"].append(row.closed_issues)
-        projects[name]["closed_prs"].append(row.closed_prs)
-        projects[name]["closed_issues_external"].append(row.closed_issues_external)
-        projects[name]["closed_prs_external"].append(row.closed_prs_external)
-        projects[name]["closed_issues_internal"].append(row.closed_issues_internal)
-        projects[name]["closed_prs_internal"].append(row.closed_prs_internal)
-        projects[name]["closed_issues_bots"].append(row.closed_issues_bots)
-        projects[name]["closed_prs_bots"].append(row.closed_prs_bots)
-        projects[name]["closed"].append(row.closed_issues + row.closed_prs)
-        projects[name]["closed_external"].append(
-            row.closed_issues_external + row.closed_prs_external
-        )
-        projects[name]["closed_internal"].append(
-            row.closed_issues_internal + row.closed_prs_internal
-        )
-        projects[name]["closed_bots"].append(
-            row.closed_issues_bots + row.closed_prs_bots
-        )
-        projects[name]["merged_prs"].append(row.merged_prs)
-        projects[name]["merged_prs_external"].append(row.merged_prs_external)
-        projects[name]["merged_prs_internal"].append(row.merged_prs_internal)
-        projects[name]["merged_prs_bots"].append(row.merged_prs_bots)
-        projects[name]["opened_issues"].append(row.opened_issues)
-        projects[name]["opened_prs"].append(row.opened_prs)
-        projects[name]["opened_issues_external"].append(row.opened_issues_external)
-        projects[name]["opened_prs_external"].append(row.opened_prs_external)
-        projects[name]["opened_issues_internal"].append(row.opened_issues_internal)
-        projects[name]["opened_prs_internal"].append(row.opened_prs_internal)
-        projects[name]["opened_issues_bots"].append(row.opened_issues_bots)
-        projects[name]["opened_prs_bots"].append(row.opened_prs_bots)
-        projects[name]["opened"].append(row.opened_issues + row.opened_prs)
-        projects[name]["opened_external"].append(
-            row.opened_issues_external + row.opened_prs_external
-        )
-        projects[name]["opened_internal"].append(
-            row.opened_issues_internal + row.opened_prs_internal
-        )
-        projects[name]["opened_bots"].append(
-            row.opened_issues_bots + row.opened_prs_bots
-        )
-        projects[name]["open_bugs"].append(row.open_bugs)
+            projects[name] = {"dates": [], **{key: [] for key in _TREND_FIELDS}}
+        series = projects[name]
+        series["dates"].append(row.snapshot_date.isoformat())
+        for key, columns in _TREND_FIELDS.items():
+            series[key].append(sum(getattr(row, col) for col in columns))
 
     project_order = list(projects.keys())
 
