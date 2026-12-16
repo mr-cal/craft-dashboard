@@ -226,7 +226,9 @@ class TestTrendsEndpointCharacterization:
         # NOTE: looks suspect -- aggregate-category project snapshots are included
         # in the all-projects rollup unless the project is literally named
         # "all-projects".
-        assert data["snapshot"]["all-projects"]["median_issue_age"] == 30
+        # median_issue_age is weighted by open count (app=2, rollup=5), not a
+        # plain mean of the per-project medians: (10*2 + 50*5) / 7 = 38.
+        assert data["snapshot"]["all-projects"]["median_issue_age"] == 38
 
     @pytest.fixture
     async def empty_project_seed(self, test_db_session: AsyncSession) -> None:
