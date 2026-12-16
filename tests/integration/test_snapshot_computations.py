@@ -3,6 +3,7 @@
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
+from statistics import median
 
 import pytest
 from craft_dashboard.app import create_app
@@ -64,26 +65,20 @@ def _closed_item(
     }
 
 
-def starcraft_get_median_date(dates: list[datetime]) -> datetime:
-    """Reference implementation of median-date calculation."""
-    sorted_dates = sorted(dates)
-    n = len(sorted_dates)
-    if n % 2 == 0:
-        reference = datetime(year=2000, month=1, day=1, tzinfo=UTC)
-        mid1 = sorted_dates[n // 2 - 1]
-        mid2 = sorted_dates[n // 2]
-        return reference + sum((d - reference for d in [mid1, mid2]), timedelta()) / 2
-    return sorted_dates[n // 2]
-
-
 def starcraft_get_median_age(
     dates: list[datetime], reference_date: datetime
 ) -> int | None:
-    """Reference implementation of median-age calculation."""
-    if dates:
-        median_date = starcraft_get_median_date(dates)
-        return (reference_date - median_date).days
-    return None
+    """Reference implementation of median-age calculation.
+
+    Per-item calendar-day ages (reference date minus creation date), then
+    the median with a .5 value truncated — the spec the production counter
+    and scripts/backfill_snapshots.py must agree on.
+    """
+    if not dates:
+        return None
+    reference = reference_date.date()
+    ages = [(reference - d.date()).days for d in dates]
+    return int(median(ages))
 
 
 @asynccontextmanager
