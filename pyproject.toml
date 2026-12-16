@@ -58,6 +58,7 @@ dev = [
     "pytest-asyncio~=1.5",
     "pytest-cov~=7.0",
     "pytest-mock~=3.12",
+    "pytest-randomly~=3.16",
     "pytest-timeout~=2.3",
     "pytest-xdist~=3.6",
     "httpx",

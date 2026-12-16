@@ -231,7 +231,19 @@ class TestEvalNextIntegration:
 
         test_db_session.commit = _commit_conflict  # type: ignore[method-assign]
 
-        with TestClient(app) as client:
+        # The blanket commit patch must only hit the claim's commit: /next
+        # also commits a queue-depth snapshot first, throttled by in-memory
+        # state that leaks across tests in one process — when the throttle
+        # happens to be fresh, that commit would raise too and the 204 would
+        # turn into a 500. The snapshot is incidental to the claim race under
+        # test, so neutralize it for the duration of the request.
+        with (
+            patch(
+                "craft_dashboard.services.eval_activity.should_record_queue_snapshot",
+                return_value=False,
+            ),
+            TestClient(app) as client,
+        ):
             response = client.get(
                 "/api/eval/next", headers={"Authorization": "Bearer " + token}
             )
