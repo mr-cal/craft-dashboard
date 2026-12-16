@@ -127,6 +127,10 @@ omit = ["tests/**"]
 
 [tool.coverage.report]
 skip_empty = true
+# Floor just below the measured level (87% at the time of writing) so
+# legitimate small dips do not break the gate while real regressions do.
+# Ratchet up as coverage grows; test-cov gives the per-file drill-down.
+fail_under = 85
 exclude_also = [
     "if (typing\\.)?TYPE_CHECKING:",
 ]

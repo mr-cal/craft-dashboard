@@ -25,8 +25,8 @@ lint:  ## Lint with ruff and check types with ty
 	uv run ty check $(SOURCES)
 
 .PHONY: test
-test:  ## Run all tests in parallel
-	uv run pytest -n auto -q
+test:  ## Run all tests in parallel (with the coverage floor from pyproject)
+	uv run pytest -n auto -q --cov=$(PROJECT) --cov-report=term:skip-covered
 
 .PHONY: test-fast
 test-fast:  ## Run unit tests only (micro-iteration while editing)
