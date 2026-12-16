@@ -773,14 +773,47 @@ class TestFetchIssueStates:
             "closed_at": datetime(2025, 1, 5, 10, 0, tzinfo=UTC),
             "merged_at": None,
         }
+        # MERGED stays distinct from CLOSED even when mergedAt is present.
         assert results[102] == {
-            "state": "closed",
+            "state": "merged",
             "closed_at": datetime(2025, 1, 6, 11, 0, tzinfo=UTC),
             "merged_at": datetime(2025, 1, 6, 11, 0, tzinfo=UTC),
         }
         assert results[103] == {
             "state": "open",
             "closed_at": None,
+            "merged_at": None,
+        }
+
+    def test_merged_with_nulled_merged_at_still_reports_merged(self) -> None:
+        """A partial error nulling mergedAt must not flatten MERGED to closed.
+
+        This is the Bug A regression at the fetch layer: reconcile keys off
+        the raw state precisely because mergedAt can arrive null for a merged
+        PR.
+        """
+        requester = MagicMock()
+        requester.graphql_query.return_value = (
+            {},
+            {
+                "data": {
+                    "rateLimit": {"cost": 1, "remaining": 4999, "resetAt": None},
+                    "repository": {
+                        "i200": {
+                            "state": "MERGED",
+                            "closedAt": "2025-01-06T11:00:00Z",
+                            "mergedAt": None,
+                        },
+                    },
+                }
+            },
+        )
+
+        results = fetch_issue_states(requester, "canonical", "repo", [200])
+
+        assert results[200] == {
+            "state": "merged",
+            "closed_at": datetime(2025, 1, 6, 11, 0, tzinfo=UTC),
             "merged_at": None,
         }
 

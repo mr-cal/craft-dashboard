@@ -36,6 +36,14 @@ concerns it coordinates live in sibling modules:
 - **Record activity only on real change.** Compare the content hash before
   writing an `IssueActivity` row, or an over-fetch becomes a fake activity
   spike.
+- **Reconcile re-checks the standing open set on purpose.** The open pass
+  fetches only recently-updated items, so every older open item looks
+  "dropped" and is re-queried each pass — that re-check is what delivers the
+  10-minute open→closed/merged transition detection. A recurring "reconciling
+  N dropped open items" log line with a large N is expected, not a new bug.
+  Numbers GitHub cannot resolve (deleted or transferred) have a bounded
+  lifecycle: `reconcile_not_found_count` in `metadata_` closes the row after
+  three consecutive passes.
 - **Never mark work permanently done on a heuristic.** Forum categories are
   persisted as `done`; requiring a streak of confirmations and revalidating
   periodically is what makes a wrong guess recoverable.

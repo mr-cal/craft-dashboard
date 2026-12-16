@@ -67,6 +67,9 @@ _PROGRESS_LOG_INTERVAL_SECONDS = 30
 _MAX_RATE_LIMIT_SLEEP_SECONDS = 180
 _REST_RATE_LIMIT_CHECK_INTERVAL = 25
 _MAX_REST_LOOKBACK_DAYS = 90
+# Consecutive reconcile passes a number can be NOT_FOUND before the stored row
+# is closed as deleted/transferred. Three passes ≈ 30 minutes of open passes.
+_NOT_FOUND_CLOSE_THRESHOLD = 3
 
 
 class RateLimitStatus(TypedDict):
@@ -614,12 +617,16 @@ class GitHubCollector:
         now_utc = datetime.now(UTC)
         count = 0
         for num, status in reconciled.items():
-            if status["state"] != "closed":
+            raw_state = status["state"]
+            if raw_state == "open":
                 continue
-            is_merged = bool(status.get("merged_at"))
-            closed_at = (
-                status["merged_at"] if is_merged else status["closed_at"] or now_utc
-            )
+            # Trust the raw state over merged_at: a field-level partial error
+            # can null mergedAt while GitHub still reports MERGED, and the
+            # old bool(merged_at) check wrote that as closed-unmerged.
+            is_merged = raw_state == "merged"
+            # mark_issue_closed requires a non-optional closed_at, so a
+            # response with both timestamps nulled still has to produce one.
+            closed_at = status["merged_at"] or status["closed_at"] or now_utc
             new_state = "merged" if is_merged else "closed"
             new_change_type = "merged" if is_merged else "closed"
             # Look up current issue fields to recompute content_hash and title for activity
@@ -658,7 +665,87 @@ class GitHubCollector:
                 collection_run_id=collection_run_id,
             )
             count += 1
+
+        # Numbers GitHub cannot resolve at all (deleted, or transferred away):
+        # bounded lifecycle so they stop looping through reconcile forever.
+        # An unresolved alias is an alias-level NOT_FOUND — a live item's
+        # alias resolves even when individual fields are nulled by a partial
+        # error — so misses are consecutive by construction and need no
+        # reset when the item happens to resolve.
+        for num in missing_numbers:
+            if num in reconciled:
+                continue
+            count += await self._reconcile_not_found(
+                session, project_id, num, now_utc, collection_run_id
+            )
         return count
+
+    async def _reconcile_not_found(
+        self,
+        session: AsyncSession,
+        project_id: int,
+        num: int,
+        now_utc: datetime,
+        collection_run_id: int | None,
+    ) -> int:
+        """Track a number GitHub cannot resolve; close it after N misses.
+
+        Returns 1 when the row was closed this pass, else 0.
+        """
+        issue_row = await store.fetch_issue_content(session, project_id, str(num))
+        if issue_row is None:
+            return 0
+        metadata = dict(issue_row[4] or {})
+        miss_count = int(metadata.get("reconcile_not_found_count", 0)) + 1
+        if miss_count < _NOT_FOUND_CLOSE_THRESHOLD:
+            metadata["reconcile_not_found_count"] = miss_count
+            await store.update_issue_metadata(
+                session,
+                project_id=project_id,
+                external_id=str(num),
+                metadata=metadata,
+            )
+            return 0
+        # Threshold reached: treat the item as gone. Close it at its last
+        # known activity so the time series stays truthful (no fake spike),
+        # and drop the counter — the row leaves the open set for good.
+        curr_title = issue_row[0] if issue_row[0] else ""
+        closed_at = issue_row[5] or now_utc
+        metadata.pop("reconcile_not_found_count", None)
+        new_content_hash = compute_content_hash(
+            curr_title,
+            issue_row[1],
+            "closed",
+            issue_row[2] or [],
+            comments=issue_row[3] or [],
+            pr_details=issue_row[4],
+        )
+        await store.mark_issue_closed(
+            session,
+            project_id=project_id,
+            external_id=str(num),
+            state="closed",
+            closed_at=closed_at,
+            content_hash=new_content_hash,
+            last_fetched_at=now_utc,
+            collection_run_id=collection_run_id,
+        )
+        await store.update_issue_metadata(
+            session,
+            project_id=project_id,
+            external_id=str(num),
+            metadata=metadata,
+        )
+        store.stage_issue_activity(
+            session,
+            project_id=project_id,
+            issue_number=num,
+            change_type="closed",
+            title=curr_title[:200],
+            occurred_at=closed_at,
+            collection_run_id=collection_run_id,
+        )
+        return 1
 
     async def collect_issues(
         self,

@@ -161,7 +161,7 @@ async def fetch_open_external_ids(session: AsyncSession, project_id: int) -> set
 async def fetch_issue_content(
     session: AsyncSession, project_id: int, external_id: str
 ) -> Row | None:
-    """Return the stored (title, body, labels, comments, metadata_) for an issue."""
+    """Return the stored (title, body, labels, comments, metadata_, updated_at)."""
     result = await session.execute(
         sa.select(
             Issue.title,
@@ -169,6 +169,7 @@ async def fetch_issue_content(
             Issue.labels,
             Issue.comments,
             Issue.metadata_,
+            Issue.updated_at,
         ).where(
             Issue.project_id == project_id,
             Issue.source == "github",
@@ -204,4 +205,23 @@ async def mark_issue_closed(
             last_fetched_at=last_fetched_at,
             collection_run_id=collection_run_id,
         )
+    )
+
+
+async def update_issue_metadata(
+    session: AsyncSession,
+    *,
+    project_id: int,
+    external_id: str,
+    metadata: dict,
+) -> None:
+    """Replace an issue's metadata_ JSONB column (read-modify-write helper)."""
+    await session.execute(
+        sa.update(Issue)
+        .where(
+            Issue.project_id == project_id,
+            Issue.source == "github",
+            Issue.external_id == external_id,
+        )
+        .values(metadata_=metadata)
     )

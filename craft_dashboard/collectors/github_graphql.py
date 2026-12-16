@@ -717,7 +717,9 @@ def fetch_issue_states(
 
     Returns:
         A dictionary mapping issue/PR number to a dict containing:
-        ``{"state": str, "closed_at": datetime | None, "merged_at": datetime | None}``.
+        ``{"state": str, "closed_at": datetime | None, "merged_at": datetime | None}``
+        where ``state`` is ``"open"``, ``"closed"``, or ``"merged"`` — the raw
+        GitHub distinction between a closed-unmerged item and a merged one.
 
     """
     if not numbers:
@@ -756,7 +758,15 @@ def fetch_issue_states(
             if not item:
                 continue
             raw_state = item.get("state", "").upper()
-            state = "closed" if raw_state in ("CLOSED", "MERGED") else "open"
+            # Keep MERGED distinct from CLOSED: a field-level partial error can
+            # null mergedAt while the state still says MERGED, and callers
+            # (reconcile) must not mistake that for a closed-unmerged item.
+            if raw_state == "MERGED":
+                state = "merged"
+            elif raw_state == "CLOSED":
+                state = "closed"
+            else:
+                state = "open"
             closed_at_str = item.get("closedAt") or item.get("mergedAt")
             merged_at_str = item.get("mergedAt")
             results[num] = {

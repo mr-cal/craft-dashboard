@@ -1130,7 +1130,7 @@ class TestCollectIssuesGraphQLOpenPath:
             "craft_dashboard.collectors.github.fetch_issue_states",
             return_value={
                 200: {
-                    "state": "closed",
+                    "state": "merged",
                     "closed_at": merged_time,
                     "merged_at": merged_time,
                 }
@@ -1152,6 +1152,206 @@ class TestCollectIssuesGraphQLOpenPath:
         assert len(added_activity) == 1
         assert added_activity[0].change_type == "merged"
         assert added_activity[0].occurred_at == merged_time
+
+    async def test_reconcile_marks_merged_when_merged_at_nulled(self, mocker) -> None:
+        """Bug A regression: raw state MERGED with mergedAt nulled writes merged.
+
+        A partial GraphQL error can null mergedAt while the state still says
+        MERGED; the old bool(merged_at) check wrote that row as closed-unmerged.
+        """
+        collector = GitHubCollector(token=_TEST_TOKEN, org="canonical")
+        collector.gh = MagicMock()
+        collector.wait_for_rate_limit = MagicMock()
+
+        mocker.patch(
+            "craft_dashboard.collectors.github.paginated_issues",
+            return_value=iter([]),
+        )
+        mocker.patch(
+            "craft_dashboard.collectors.github.paginated_pull_requests",
+            return_value=iter([]),
+        )
+
+        db_open_result = MagicMock()
+        db_open_result.fetchall.return_value = [("200",)]
+
+        issue_200_result = MagicMock()
+        issue_200_result.one_or_none.return_value = (
+            "PR 200",
+            "Body 200",
+            [],
+            [],
+            {},
+            None,
+        )
+
+        session = AsyncMock()
+        session.execute = AsyncMock(side_effect=[db_open_result, issue_200_result])
+        session.commit = AsyncMock()
+
+        closed_time = datetime(2025, 1, 5, 12, 0, tzinfo=UTC)
+        mocker.patch(
+            "craft_dashboard.collectors.github.fetch_issue_states",
+            return_value={
+                200: {
+                    "state": "merged",
+                    "closed_at": closed_time,
+                    "merged_at": None,
+                }
+            },
+        )
+        mark_closed = mocker.patch(
+            "craft_dashboard.collectors.github_issue_store.mark_issue_closed",
+            new=AsyncMock(),
+        )
+
+        count = await collector.collect_issues(
+            "repo", 1, session, state="open", collection_run_id=42
+        )
+
+        assert count == 1
+        kwargs = mark_closed.await_args.kwargs
+        assert kwargs["state"] == "merged"
+        # mergedAt nulled: closed_at falls back to closedAt (the merge instant).
+        assert kwargs["closed_at"] == closed_time
+
+    async def test_reconcile_falls_back_to_now_when_both_timestamps_nulled(
+        self, mocker
+    ) -> None:
+        """mark_issue_closed requires closed_at; a fully nulled row must not crash."""
+        collector = GitHubCollector(token=_TEST_TOKEN, org="canonical")
+        collector.gh = MagicMock()
+        collector.wait_for_rate_limit = MagicMock()
+
+        mocker.patch(
+            "craft_dashboard.collectors.github.paginated_issues",
+            return_value=iter([]),
+        )
+        mocker.patch(
+            "craft_dashboard.collectors.github.paginated_pull_requests",
+            return_value=iter([]),
+        )
+
+        db_open_result = MagicMock()
+        db_open_result.fetchall.return_value = [("200",)]
+
+        issue_200_result = MagicMock()
+        issue_200_result.one_or_none.return_value = (
+            "PR 200",
+            "Body 200",
+            [],
+            [],
+            {},
+            None,
+        )
+
+        session = AsyncMock()
+        session.execute = AsyncMock(side_effect=[db_open_result, issue_200_result])
+        session.commit = AsyncMock()
+
+        mocker.patch(
+            "craft_dashboard.collectors.github.fetch_issue_states",
+            return_value={
+                200: {
+                    "state": "merged",
+                    "closed_at": None,
+                    "merged_at": None,
+                }
+            },
+        )
+        mark_closed = mocker.patch(
+            "craft_dashboard.collectors.github_issue_store.mark_issue_closed",
+            new=AsyncMock(),
+        )
+
+        count = await collector.collect_issues(
+            "repo", 1, session, state="open", collection_run_id=42
+        )
+
+        assert count == 1
+        kwargs = mark_closed.await_args.kwargs
+        assert kwargs["state"] == "merged"
+        assert kwargs["closed_at"] is not None
+
+    async def _run_not_found_pass(
+        self, mocker, stored_metadata: dict
+    ) -> tuple[int, AsyncMock, AsyncMock]:
+        """Run one open pass where GitHub cannot resolve the single open item."""
+        collector = GitHubCollector(token=_TEST_TOKEN, org="canonical")
+        collector.gh = MagicMock()
+        collector.wait_for_rate_limit = MagicMock()
+
+        mocker.patch(
+            "craft_dashboard.collectors.github.paginated_issues",
+            return_value=iter([]),
+        )
+        mocker.patch(
+            "craft_dashboard.collectors.github.paginated_pull_requests",
+            return_value=iter([]),
+        )
+
+        db_open_result = MagicMock()
+        db_open_result.fetchall.return_value = [("300",)]
+
+        issue_300_result = MagicMock()
+        issue_300_result.one_or_none.return_value = (
+            "Issue 300",
+            "Body 300",
+            ["bug"],
+            [],
+            stored_metadata,
+            datetime(2025, 1, 4, 10, 0, tzinfo=UTC),
+        )
+
+        session = AsyncMock()
+        session.execute = AsyncMock(side_effect=[db_open_result, issue_300_result])
+        session.commit = AsyncMock()
+
+        # GitHub resolves nothing: the alias-level NOT_FOUND skips the number.
+        mocker.patch(
+            "craft_dashboard.collectors.github.fetch_issue_states",
+            return_value={},
+        )
+        update_metadata = mocker.patch(
+            "craft_dashboard.collectors.github_issue_store.update_issue_metadata",
+            new=AsyncMock(),
+        )
+        mark_closed = mocker.patch(
+            "craft_dashboard.collectors.github_issue_store.mark_issue_closed",
+            new=AsyncMock(),
+        )
+
+        count = await collector.collect_issues(
+            "repo", 1, session, state="open", collection_run_id=42
+        )
+        return count, update_metadata, mark_closed
+
+    async def test_not_found_increments_counter_without_closing(self, mocker) -> None:
+        """First misses record the counter; the row stays open."""
+        count, update_metadata, mark_closed = await self._run_not_found_pass(
+            mocker, stored_metadata={}
+        )
+
+        assert count == 0
+        mark_closed.assert_not_awaited()
+        kwargs = update_metadata.await_args.kwargs
+        assert kwargs["external_id"] == "300"
+        assert kwargs["metadata"]["reconcile_not_found_count"] == 1
+
+    async def test_not_found_closes_on_third_consecutive_miss(self, mocker) -> None:
+        """At the threshold the row closes at its last known activity."""
+        count, update_metadata, mark_closed = await self._run_not_found_pass(
+            mocker, stored_metadata={"reconcile_not_found_count": 2}
+        )
+
+        assert count == 1
+        kwargs = mark_closed.await_args.kwargs
+        assert kwargs["state"] == "closed"
+        # Last known activity, not now: keeps the time series truthful.
+        assert kwargs["closed_at"] == datetime(2025, 1, 4, 10, 0, tzinfo=UTC)
+        # The counter is dropped as the row leaves the open set for good.
+        metadata_kwargs = update_metadata.await_args.kwargs
+        assert "reconcile_not_found_count" not in metadata_kwargs["metadata"]
 
 
 class TestFetchPRDetails:
