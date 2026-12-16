@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from craft_dashboard.config import load_config
 from craft_dashboard.database import get_engine, get_session_factory
 from craft_dashboard.dependencies import get_db_session, set_session_factory
-from craft_dashboard.models.collection_run import CollectionRun
+from craft_dashboard.models.collection_run import CollectionRun, CollectionRunStatus
 from craft_dashboard.project_names import (
     is_launchpad_db_name,
     is_launchpad_slug,
@@ -101,13 +101,15 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     try:
         async with session_factory() as session:
             stuck = await session.scalars(
-                select(CollectionRun).where(CollectionRun.status == "running")
+                select(CollectionRun).where(
+                    CollectionRun.status == CollectionRunStatus.RUNNING
+                )
             )
             stuck_runs = list(stuck)
             if stuck_runs:
                 now = datetime.now(UTC)
                 for run in stuck_runs:
-                    run.status = "interrupted"
+                    run.status = CollectionRunStatus.INTERRUPTED
                     run.finished_at = now
                     if run.started_at:
                         run.duration_seconds = (now - run.started_at).total_seconds()

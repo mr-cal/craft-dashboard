@@ -30,6 +30,7 @@ from craft_dashboard.collectors.scheduler import get_least_recently_refreshed
 from craft_dashboard.collectors.snapshots import generate_cross_project_snapshot
 from craft_dashboard.config import load_config
 from craft_dashboard.database import get_engine, get_session_factory
+from craft_dashboard.models.collection_run import CollectionRunStatus
 from craft_dashboard.repositories.issue_link_repository import IssueLinkRepository
 from craft_dashboard.settings import Settings
 
@@ -117,7 +118,7 @@ async def _main(
                 await _finish_collection_run(
                     run,
                     session_factory,
-                    status="failed",
+                    status=CollectionRunStatus.FAILED,
                     projects_processed=0,
                     issues_collected=0,
                     errors=[
@@ -129,7 +130,7 @@ async def _main(
             await _finish_collection_run(
                 run,
                 session_factory,
-                status="completed",
+                status=CollectionRunStatus.COMPLETED,
                 projects_processed=len(source_stats.projects_processed),
                 issues_collected=source_stats.issues_collected,
                 errors=source_stats.errors,

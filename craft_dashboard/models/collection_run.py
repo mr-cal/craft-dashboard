@@ -1,6 +1,7 @@
 """Collection run health model."""
 
 from datetime import datetime
+from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import JSON, DateTime, Float, Index, Integer, String, text
@@ -10,6 +11,22 @@ from craft_dashboard.models.base import Base
 
 if TYPE_CHECKING:
     from craft_dashboard.models.issue import Issue
+
+
+class CollectionRunStatus(StrEnum):
+    """Lifecycle states of a :class:`CollectionRun`.
+
+    A StrEnum, so members are their stored string values: the ``status``
+    column stays a plain ``String`` and every existing ``== "running"``-style
+    comparison keeps working, while the Python side gets one checked source
+    for the state machine instead of string literals scattered across the
+    collector, the app startup hook, and the admin service.
+    """
+
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    INTERRUPTED = "interrupted"
 
 
 class CollectionRun(Base):

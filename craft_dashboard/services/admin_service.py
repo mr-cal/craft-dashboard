@@ -14,7 +14,7 @@ from craft_dashboard.collectors.github import GitHubCollector, RateLimitStatus
 from craft_dashboard.llm.evaluator import (
     is_version_outdated_sql_expr,
 )
-from craft_dashboard.models.collection_run import CollectionRun
+from craft_dashboard.models.collection_run import CollectionRun, CollectionRunStatus
 from craft_dashboard.models.commit_scan_run import CommitScanRun
 from craft_dashboard.models.eval_queue_snapshot import EvalQueueSnapshot
 from craft_dashboard.models.issue import Issue
@@ -520,7 +520,7 @@ class AdminService:
         last_run = await self.session.scalar(
             select(CollectionRun)
             .where(CollectionRun.source == "github")
-            .where(CollectionRun.status == "completed")
+            .where(CollectionRun.status == CollectionRunStatus.COMPLETED)
             .order_by(CollectionRun.started_at.desc())
             .limit(1)
         )
@@ -606,7 +606,9 @@ class AdminService:
         """Get current system status (running processes, last run times)."""
         running_sources = set(
             await self.session.scalars(
-                select(CollectionRun.source).where(CollectionRun.status == "running")
+                select(CollectionRun.source).where(
+                    CollectionRun.status == CollectionRunStatus.RUNNING
+                )
             )
         )
         last_collection = await self.session.scalar(

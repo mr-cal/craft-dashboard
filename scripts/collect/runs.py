@@ -5,7 +5,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from craft_dashboard.models.collection_run import CollectionRun
+from craft_dashboard.models.collection_run import CollectionRun, CollectionRunStatus
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
@@ -20,6 +20,11 @@ logger = logging.getLogger(__name__)
 # other, typically short-lived run to finish before giving up.
 _CONCURRENCY_WAIT_TIMEOUT = timedelta(minutes=6)
 _CONCURRENCY_POLL_INTERVAL = timedelta(seconds=15)
+# A "running" row older than this is treated as abandoned (a crashed run that
+# never reached cleanup) rather than an active conflict. Generous because
+# GitHub wait_for_rate_limit backoff can keep a healthy run alive a long time.
+# Mirrors the one-time cutoff in migration f6a7b8c9d0e1.
+_STALE_RUN_AFTER = timedelta(hours=6)
 
 
 async def _wait_for_source_available(
@@ -62,7 +67,7 @@ async def _create_collection_run(
     source: str,
     session_factory: object,
     *,
-    stale_after: timedelta = timedelta(hours=6),
+    stale_after: timedelta = _STALE_RUN_AFTER,
 ) -> CollectionRun | None:
     """Atomically create a running collection health record.
 
@@ -91,7 +96,7 @@ async def _try_create_collection_run(
         run = CollectionRun(
             source=source,
             started_at=datetime.now(UTC),
-            status="running",
+            status=CollectionRunStatus.RUNNING,
             projects_processed=0,
             issues_collected=0,
             errors=[],
@@ -116,10 +121,10 @@ async def _clear_stale_collection_runs(
             update(CollectionRun)
             .where(
                 CollectionRun.source == source,
-                CollectionRun.status == "running",
+                CollectionRun.status == CollectionRunStatus.RUNNING,
                 CollectionRun.started_at < cutoff,
             )
-            .values(status="failed")
+            .values(status=CollectionRunStatus.FAILED)
         )
         await session.commit()
         return result.rowcount > 0
@@ -129,7 +134,7 @@ async def _get_running_collection_run(
     session_factory: object,
     source: str,
     *,
-    stale_after: timedelta = timedelta(hours=6),
+    stale_after: timedelta = _STALE_RUN_AFTER,
 ) -> CollectionRun | None:
     """Return an in-progress, non-stale collection run for this source, if any.
 
@@ -145,7 +150,7 @@ async def _get_running_collection_run(
         result = await session.execute(
             select(CollectionRun).where(
                 CollectionRun.source == source,
-                CollectionRun.status == "running",
+                CollectionRun.status == CollectionRunStatus.RUNNING,
                 CollectionRun.started_at >= cutoff,
             )
         )
@@ -156,7 +161,7 @@ async def _get_running_collection_run(
         stale_result = await session.execute(
             select(CollectionRun).where(
                 CollectionRun.source == source,
-                CollectionRun.status == "running",
+                CollectionRun.status == CollectionRunStatus.RUNNING,
                 CollectionRun.started_at < cutoff,
             )
         )
@@ -174,7 +179,7 @@ async def _finish_collection_run(
     run: CollectionRun,
     session_factory: object,
     *,
-    status: str,
+    status: CollectionRunStatus,
     projects_processed: int,
     issues_collected: int,
     errors: list[dict[str, Any]],
