@@ -1400,7 +1400,10 @@ class TestCollectIssuesActivityRecording:
             return_value=iter([]),
         )
 
-        with patch("sqlalchemy.dialects.postgresql.insert", side_effect=sqlite_insert):
+        with patch(
+            "craft_dashboard.collectors.github_issue_store.insert",
+            side_effect=sqlite_insert,
+        ):
             count = await collector.collect_issues(
                 "repo", project.id, test_db_session, state="open"
             )
@@ -1452,7 +1455,10 @@ class TestCollectIssuesActivityRecording:
             return_value=iter([]),
         )
 
-        with patch("sqlalchemy.dialects.postgresql.insert", side_effect=sqlite_insert):
+        with patch(
+            "craft_dashboard.collectors.github_issue_store.insert",
+            side_effect=sqlite_insert,
+        ):
             count = await collector.collect_issues(
                 "repo", project.id, test_db_session, state="open"
             )
@@ -1498,7 +1504,10 @@ class TestCollectIssuesActivityRecording:
             return_value=[],
         )
 
-        with patch("sqlalchemy.dialects.postgresql.insert", side_effect=sqlite_insert):
+        with patch(
+            "craft_dashboard.collectors.github_issue_store.insert",
+            side_effect=sqlite_insert,
+        ):
             count = await collector.collect_issues(
                 "repo",
                 project.id,

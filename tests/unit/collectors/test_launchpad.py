@@ -278,7 +278,9 @@ class TestCollectBugsIncremental:
         mock_session = AsyncMock()
         mock_session.scalar.return_value = None  # No prior data
 
-        mocker.patch("sqlalchemy.dialects.postgresql.insert", return_value=MagicMock())
+        mocker.patch(
+            "craft_dashboard.collectors.launchpad.insert", return_value=MagicMock()
+        )
 
         await collector.collect_bugs("snapcraft", 1, mock_session)
 
@@ -864,7 +866,7 @@ class TestCollectBugsCommitCadence:
             return_value=self._make_mock_lp([self._make_mock_task() for _ in range(5)]),
         )
         mocker.patch(
-            "sqlalchemy.dialects.postgresql.insert",
+            "craft_dashboard.collectors.launchpad.insert",
             side_effect=self._make_insert_patch(),
         )
         mocker.patch("craft_dashboard.collectors.launchpad._COMMIT_EVERY_N_BUGS", 2)
@@ -886,7 +888,7 @@ class TestCollectBugsCommitCadence:
             return_value=self._make_mock_lp([self._make_mock_task()]),
         )
         mocker.patch(
-            "sqlalchemy.dialects.postgresql.insert",
+            "craft_dashboard.collectors.launchpad.insert",
             side_effect=self._make_insert_patch(),
         )
         session = self._make_session()

@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from sqlalchemy import Row, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 __all__ = [
@@ -114,10 +115,6 @@ async def update_refresh_schedule(
         issues_collected: Optional count of issues collected in this full refresh.
 
     """
-    from sqlalchemy.dialects.postgresql import (
-        insert,
-    )
-
     from craft_dashboard.models.refresh_schedule import (
         RefreshSchedule,
     )
@@ -222,10 +219,6 @@ async def record_refresh_error(
 
     # If no row existed yet, insert one
     if rows_updated == 0:
-        from sqlalchemy.dialects.postgresql import (
-            insert,
-        )
-
         stmt = insert(RefreshSchedule).values(
             project_id=project_id,
             source=source,

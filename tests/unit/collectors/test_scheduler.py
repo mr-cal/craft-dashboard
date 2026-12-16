@@ -159,7 +159,9 @@ class TestGetLeastRecentlyRefreshed:
 class TestRecordRefreshError:
     async def test_record_error_creates_new_schedule(self, test_db_session) -> None:
         """When no schedule exists, record_refresh_error creates one."""
-        with patch("sqlalchemy.dialects.postgresql.insert", side_effect=sqlite_insert):
+        with patch(
+            "craft_dashboard.collectors.scheduler.insert", side_effect=sqlite_insert
+        ):
             await record_refresh_error(999, "github", "test error", test_db_session)
 
         result = await test_db_session.execute(
@@ -175,7 +177,9 @@ class TestRecordRefreshError:
 
     async def test_open_poll_kind_uses_separate_counter(self, test_db_session) -> None:
         """kind='open_poll' increments open_poll_* columns, not the full-refresh ones."""
-        with patch("sqlalchemy.dialects.postgresql.insert", side_effect=sqlite_insert):
+        with patch(
+            "craft_dashboard.collectors.scheduler.insert", side_effect=sqlite_insert
+        ):
             await record_refresh_error(
                 999, "github", "open poll error", test_db_session, kind="open_poll"
             )
@@ -196,7 +200,9 @@ class TestRecordRefreshError:
         self, test_db_session
     ) -> None:
         """Repeated open-poll failures never bump the full-refresh counter."""
-        with patch("sqlalchemy.dialects.postgresql.insert", side_effect=sqlite_insert):
+        with patch(
+            "craft_dashboard.collectors.scheduler.insert", side_effect=sqlite_insert
+        ):
             for _ in range(5):
                 await record_refresh_error(
                     999, "github", "flaky poll", test_db_session, kind="open_poll"
@@ -256,7 +262,9 @@ class TestRecordOpenPollSuccess:
         self, test_db_session
     ) -> None:
         """update_refresh_schedule persists duration and issue counts."""
-        with patch("sqlalchemy.dialects.postgresql.insert", side_effect=sqlite_insert):
+        with patch(
+            "craft_dashboard.collectors.scheduler.insert", side_effect=sqlite_insert
+        ):
             await update_refresh_schedule(
                 10,
                 "github",

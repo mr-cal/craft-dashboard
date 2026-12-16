@@ -3,6 +3,7 @@
 from datetime import datetime
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -136,10 +137,6 @@ async def upsert_issue(
     session: AsyncSession, values: dict, collection_run_id: int | None
 ) -> None:
     """Stage an issue upsert on the session without committing."""
-    from sqlalchemy.dialects.postgresql import (  # noqa: PLC0415
-        insert,
-    )
-
     stmt = insert(Issue).values(**values, collection_run_id=collection_run_id)
     stmt = stmt.on_conflict_do_update(
         index_elements=["project_id", "source", "external_id"],

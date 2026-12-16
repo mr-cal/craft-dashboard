@@ -8,6 +8,7 @@ if TYPE_CHECKING:
     from launchpadlib.launchpad import Launchpad
     from lazr.restfulclient.resource import Entry
 
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -186,9 +187,6 @@ class LaunchpadCollector:
         """
         from sqlalchemy import (
             select,
-        )
-        from sqlalchemy.dialects.postgresql import (
-            insert,
         )
 
         from craft_dashboard.models.collection_watermark import (
