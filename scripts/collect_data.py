@@ -20,6 +20,7 @@ import logging
 import pathlib
 import sys
 import time
+from collections.abc import Awaitable, Callable
 
 import click
 
@@ -98,7 +99,7 @@ async def _main(
 
         async def _run_source(
             source_name: str,
-            make_collector_call: object,
+            make_collector_call: Callable[[int], Awaitable[CollectionStats]],
         ) -> CollectionStats:
             run = await _create_collection_run(source_name, session_factory)
             if run is None:

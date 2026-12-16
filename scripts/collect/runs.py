@@ -8,6 +8,7 @@ from typing import Any
 from craft_dashboard.models.collection_run import CollectionRun, CollectionRunStatus
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +29,7 @@ _STALE_RUN_AFTER = timedelta(hours=6)
 
 
 async def _wait_for_source_available(
-    session_factory: object,
+    session_factory: async_sessionmaker[AsyncSession],
     source_name: str,
     *,
     wait_timeout: timedelta = _CONCURRENCY_WAIT_TIMEOUT,
@@ -65,7 +66,7 @@ async def _wait_for_source_available(
 
 async def _create_collection_run(
     source: str,
-    session_factory: object,
+    session_factory: async_sessionmaker[AsyncSession],
     *,
     stale_after: timedelta = _STALE_RUN_AFTER,
 ) -> CollectionRun | None:
@@ -89,7 +90,7 @@ async def _create_collection_run(
 
 
 async def _try_create_collection_run(
-    source: str, session_factory: object
+    source: str, session_factory: async_sessionmaker[AsyncSession]
 ) -> CollectionRun | None:
     """Insert a running row, or return None when the unique guard rejects it."""
     async with session_factory() as session:
@@ -112,7 +113,9 @@ async def _try_create_collection_run(
 
 
 async def _clear_stale_collection_runs(
-    source: str, session_factory: object, stale_after: timedelta
+    source: str,
+    session_factory: async_sessionmaker[AsyncSession],
+    stale_after: timedelta,
 ) -> bool:
     """Mark abandoned running rows failed; return whether any were cleared."""
     cutoff = datetime.now(UTC) - stale_after
@@ -131,7 +134,7 @@ async def _clear_stale_collection_runs(
 
 
 async def _get_running_collection_run(
-    session_factory: object,
+    session_factory: async_sessionmaker[AsyncSession],
     source: str,
     *,
     stale_after: timedelta = _STALE_RUN_AFTER,
@@ -177,7 +180,7 @@ async def _get_running_collection_run(
 
 async def _finish_collection_run(
     run: CollectionRun,
-    session_factory: object,
+    session_factory: async_sessionmaker[AsyncSession],
     *,
     status: CollectionRunStatus,
     projects_processed: int,
