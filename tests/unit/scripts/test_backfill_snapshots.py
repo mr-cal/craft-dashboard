@@ -5,6 +5,7 @@ import pathlib
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from craft_dashboard.collectors.snapshots import compute_snapshot_counts
 from craft_dashboard.models.issue import Issue
 
 MODULE_PATH = (
@@ -24,7 +25,7 @@ def _make_issue(
     created_days_ago: int = 30,
     closed_days_ago: int | None = None,
     *,
-    author_is_maintainer: bool = False,
+    author: str = "test-author",
     author_is_bot: bool = False,
     labels: list[str] | None = None,
     state: str | None = None,
@@ -51,8 +52,7 @@ def _make_issue(
         state=state
         if state is not None
         else ("open" if closed_at is None else "closed"),
-        author="test-author",
-        author_is_maintainer=author_is_maintainer,
+        author=author,
         author_is_bot=author_is_bot,
         labels=labels or [],
         created_at=created_at,
@@ -148,10 +148,12 @@ class TestBotFieldsInSnapshot:
         issues = [
             _make_issue(author_is_bot=True),
             _make_issue(author_is_bot=True),
-            _make_issue(author_is_maintainer=True),
-            _make_issue(),  # external
+            _make_issue(author="maintainer"),
+            _make_issue(author="external"),
         ]
-        result = backfill.compute_snapshot_for_date(issues, _SNAPSHOT_DATE)
+        result = backfill.compute_snapshot_for_date(
+            issues, _SNAPSHOT_DATE, maintainers={"maintainer"}
+        )
         assert result["open_issues_bots"] == 2
         assert result["open_issues_internal"] == 1
         assert result["open_issues_external"] == 1
@@ -198,8 +200,10 @@ class TestMedianAgeFields:
         assert result["median_age_bots"] == 15
 
     def test_internal_median_age_computed(self) -> None:
-        issues = [_make_issue(author_is_maintainer=True, created_days_ago=30)]
-        result = backfill.compute_snapshot_for_date(issues, _SNAPSHOT_DATE)
+        issues = [_make_issue(author="maintainer", created_days_ago=30)]
+        result = backfill.compute_snapshot_for_date(
+            issues, _SNAPSHOT_DATE, maintainers={"maintainer"}
+        )
         assert result["median_issue_age_internal"] == 30
         assert result["median_age_internal"] == 30
 
@@ -257,3 +261,44 @@ class TestSnapshotCompleteness:
     def test_field_present(self, field: str) -> None:
         result = backfill.compute_snapshot_for_date([], _SNAPSHOT_DATE)
         assert field in result, f"Missing field: {field}"
+
+
+class TestScriptLivePathEquivalence:
+    """Backfilled and live snapshots must not drift for the same date.
+
+    The script delegates to the production counting machinery; this pins
+    the end-to-end equivalence (adapter + point-in-time filter vs.
+    current-state counting) on a mixed dataset, so a future change to
+    either path that breaks the other fails here instead of showing up
+    as a discontinuity in the trends chart.
+    """
+
+    def test_script_and_live_paths_agree_on_consistent_data(self) -> None:
+        issues = [
+            _make_issue(created_days_ago=10),
+            _make_issue(
+                issue_type="pull_request",
+                created_days_ago=20,
+                closed_days_ago=0,
+                state="merged",
+            ),
+            _make_issue(author_is_bot=True, created_days_ago=5),
+            _make_issue(labels=["bug"], created_days_ago=3),
+        ]
+        live_dicts = [
+            {
+                "issue_type": issue.issue_type,
+                "state": issue.state,
+                "author": issue.author,
+                "author_is_bot": issue.author_is_bot,
+                "labels": issue.labels or [],
+                "created_at": issue.created_at,
+                "closed_at": issue.closed_at,
+            }
+            for issue in issues
+        ]
+
+        script = backfill.compute_snapshot_for_date(issues, _SNAPSHOT_DATE)
+        live = compute_snapshot_counts(live_dicts, set(), today=_SNAPSHOT_DATE)
+
+        assert script == live

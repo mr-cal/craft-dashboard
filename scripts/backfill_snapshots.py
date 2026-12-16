@@ -3,17 +3,17 @@
 
 This script computes historical daily snapshots by replaying issue timelines.
 For each project, for each day from the earliest issue's created_at to today:
-- Count issues where created_at <= date AND (closed_at > date OR closed_at IS NULL AND state = 'open')
-- Split by maintainer (author_is_maintainer) for external/internal counts
-- Compute median age of open issues on that date
-- Count issues closed on that date
+- Reconstruct each issue's state on the date via the production
+  ``_filter_issues_for_date`` + ``compute_snapshot_counts`` machinery (the
+  same functions the daily collector and ``backfill_missing_snapshots``
+  use), so backfilled history and live snapshots cannot drift on counting
+  rules or median-age semantics
 - Upsert into the snapshots table
 """
 
 import sys
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from statistics import median
 from typing import Any
 
 from sqlalchemy import create_engine, select
@@ -23,6 +23,12 @@ from sqlalchemy.orm import Session
 # Add parent directory to path for imports
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+# The underscored name is the script's only consumer; renaming it public
+# would touch every snapshots test for no gain.
+from craft_dashboard.collectors.snapshots import (
+    _filter_issues_for_date,
+    compute_snapshot_counts,
+)
 from craft_dashboard.models.issue import Issue
 from craft_dashboard.models.project import Project
 from craft_dashboard.models.snapshot import Snapshot
@@ -38,7 +44,7 @@ _ISSUE_SNAPSHOT_COLUMNS = (
     Issue.project_id,
     Issue.issue_type,
     Issue.state,
-    Issue.author_is_maintainer,
+    Issue.author,
     Issue.author_is_bot,
     Issue.labels,
     Issue.created_at,
@@ -119,199 +125,64 @@ def _upsert_snapshot_batch(session: Session, batch: list[dict]) -> None:
     session.commit()
 
 
-def _make_age_buckets() -> dict[str, list[int]]:
-    return {
-        "all": [],
-        "issue_all": [],
-        "pr_all": [],
-        "internal": [],
-        "issue_internal": [],
-        "pr_internal": [],
-        "external": [],
-        "issue_external": [],
-        "pr_external": [],
-        "bots": [],
-        "issue_bots": [],
-        "pr_bots": [],
-    }
-
-
-def _record_open_item(
-    issue: Issue,
-    snapshot_date: date,
-    age_buckets: dict[str, list[int]],
-) -> None:
-    created = issue.created_at.date()
-    age = (snapshot_date - created).days
-    is_internal = issue.author_is_maintainer
-    is_bot = issue.author_is_bot
-    type_prefix = "issue" if issue.issue_type == "issue" else "pr"
-
-    age_buckets["all"].append(age)
-    age_buckets[f"{type_prefix}_all"].append(age)
-
-    if is_internal:
-        age_buckets["internal"].append(age)
-        age_buckets[f"{type_prefix}_internal"].append(age)
-    elif not is_bot:
-        age_buckets["external"].append(age)
-        age_buckets[f"{type_prefix}_external"].append(age)
-
-    if is_bot:
-        age_buckets["bots"].append(age)
-        age_buckets[f"{type_prefix}_bots"].append(age)
-
-
-def _median(values: list[int]) -> int:
-    return int(median(values)) if values else 0
-
-
-def _count_author_groups(items: list[Issue]) -> tuple[int, int, int]:
-    external = sum(
-        1 for item in items if not item.author_is_maintainer and not item.author_is_bot
-    )
-    internal = sum(1 for item in items if item.author_is_maintainer)
-    bots = sum(1 for item in items if item.author_is_bot)
-    return external, internal, bots
-
-
-def _compute_median_fields(age_buckets: dict[str, list[int]]) -> dict[str, int]:
-    return {
-        "median_issue_age": _median(age_buckets["issue_all"]),
-        "median_pr_age": _median(age_buckets["pr_all"]),
-        "nm_median_issue_age": _median(age_buckets["issue_external"]),
-        "nm_median_pr_age": _median(age_buckets["pr_external"]),
-        "median_issue_age_internal": _median(age_buckets["issue_internal"]),
-        "median_pr_age_internal": _median(age_buckets["pr_internal"]),
-        "median_issue_age_bots": _median(age_buckets["issue_bots"]),
-        "median_pr_age_bots": _median(age_buckets["pr_bots"]),
-        "median_age": _median(age_buckets["all"]),
-        "nm_median_age": _median(age_buckets["external"]),
-        "median_age_internal": _median(age_buckets["internal"]),
-        "median_age_bots": _median(age_buckets["bots"]),
-    }
-
-
 def compute_snapshot_for_date(
     issues: list[Issue],
     snapshot_date: date,
+    maintainers: set[str] | None = None,
+    bots: set[str] | None = None,
 ) -> dict[str, Any]:
     """Compute snapshot metrics for a given date.
 
+    Adapts this script's narrow column projection onto the production
+    snapshot machinery: each row becomes an issue dict,
+    ``_filter_issues_for_date`` rewrites the set to its point-in-time
+    state, and ``compute_snapshot_counts`` counts. These are the same
+    functions the daily collector and ``backfill_missing_snapshots``
+    use, so backfilled history and live snapshots share one counting
+    rule and one median-age semantics.
+
+    Author classification comes from *maintainers*/*bots* (as in
+    craft-dashboard.toml), matching the production gap-fill; the stored
+    ``author_is_maintainer`` column is deliberately not consulted, so a
+    config change classifies history consistently with live snapshots.
+
     Args:
-        issues: All issues for the project
-        snapshot_date: The date to compute metrics for
+        issues: Issue rows for the project — the columns in
+            ``_ISSUE_SNAPSHOT_COLUMNS`` (ORM objects work identically).
+        snapshot_date: The date to compute metrics for.
+        maintainers: Maintainer usernames; None means no internal authors.
+        bots: Configured bot usernames; None means only the stored
+            ``author_is_bot`` flag marks bots.
 
     Returns:
-        Dictionary with all snapshot metrics
+        Dictionary with all snapshot metrics.
 
     """
-    open_issues_on_date: list[Issue] = []
-    open_prs_on_date: list[Issue] = []
-    closed_issues_on_date: list[Issue] = []
-    closed_prs_on_date: list[Issue] = []
-    # The merged subset of closed_prs_on_date; kept separate so backfilled
-    # history distinguishes landed from abandoned PRs like the live collector.
-    merged_prs_on_date: list[Issue] = []
-    opened_issues_on_date: list[Issue] = []
-    opened_prs_on_date: list[Issue] = []
-    age_buckets = _make_age_buckets()
-
-    for issue in issues:
-        if issue.created_at is None:
-            continue
-
-        created = issue.created_at.date()
-        closed = issue.closed_at.date() if issue.closed_at else None
-
-        if created <= snapshot_date and (closed is None or closed > snapshot_date):
-            if issue.issue_type == "issue":
-                open_issues_on_date.append(issue)
-            elif issue.issue_type == "pull_request":
-                open_prs_on_date.append(issue)
-            _record_open_item(issue, snapshot_date, age_buckets)
-
-        if closed == snapshot_date:
-            if issue.issue_type == "issue":
-                closed_issues_on_date.append(issue)
-            elif issue.issue_type == "pull_request":
-                closed_prs_on_date.append(issue)
-                if issue.state == "merged":
-                    merged_prs_on_date.append(issue)
-
-        # Count items opened exactly on this date, independent of their
-        # state on the date: an item opened and closed the same day belongs
-        # in both the opened and closed series.
-        if created == snapshot_date:
-            if issue.issue_type == "issue":
-                opened_issues_on_date.append(issue)
-            elif issue.issue_type == "pull_request":
-                opened_prs_on_date.append(issue)
-
-    open_issues_external, open_issues_internal, open_issues_bots = _count_author_groups(
-        open_issues_on_date
+    issue_dicts = [
+        {
+            "issue_type": issue.issue_type,
+            "state": issue.state,
+            "author": issue.author,
+            "author_is_bot": issue.author_is_bot,
+            "labels": issue.labels or [],
+            "created_at": issue.created_at,
+            "closed_at": issue.closed_at,
+        }
+        for issue in issues
+    ]
+    return compute_snapshot_counts(
+        _filter_issues_for_date(issue_dicts, snapshot_date),
+        maintainers or set(),
+        today=snapshot_date,
+        bots=bots,
     )
-    open_prs_external, open_prs_internal, open_prs_bots = _count_author_groups(
-        open_prs_on_date
-    )
-    closed_issues_external, closed_issues_internal, closed_issues_bots = (
-        _count_author_groups(closed_issues_on_date)
-    )
-    closed_prs_external, closed_prs_internal, closed_prs_bots = _count_author_groups(
-        closed_prs_on_date
-    )
-    merged_prs_external, merged_prs_internal, merged_prs_bots = _count_author_groups(
-        merged_prs_on_date
-    )
-    opened_issues_external, opened_issues_internal, opened_issues_bots = (
-        _count_author_groups(opened_issues_on_date)
-    )
-    opened_prs_external, opened_prs_internal, opened_prs_bots = _count_author_groups(
-        opened_prs_on_date
-    )
-    open_bugs = sum(
-        1
-        for issue in open_issues_on_date
-        if isinstance(issue.labels, list) and "bug" in issue.labels
-    )
-
-    return {
-        "open_issues": len(open_issues_on_date),
-        "open_prs": len(open_prs_on_date),
-        "open_issues_external": open_issues_external,
-        "open_issues_internal": open_issues_internal,
-        "open_issues_bots": open_issues_bots,
-        "open_prs_external": open_prs_external,
-        "open_prs_internal": open_prs_internal,
-        "open_prs_bots": open_prs_bots,
-        "open_bugs": open_bugs,
-        **_compute_median_fields(age_buckets),
-        "closed_issues": len(closed_issues_on_date),
-        "closed_prs": len(closed_prs_on_date),
-        "closed_issues_external": closed_issues_external,
-        "closed_issues_internal": closed_issues_internal,
-        "closed_issues_bots": closed_issues_bots,
-        "closed_prs_external": closed_prs_external,
-        "closed_prs_internal": closed_prs_internal,
-        "closed_prs_bots": closed_prs_bots,
-        "merged_prs": len(merged_prs_on_date),
-        "merged_prs_external": merged_prs_external,
-        "merged_prs_internal": merged_prs_internal,
-        "merged_prs_bots": merged_prs_bots,
-        "opened_issues": len(opened_issues_on_date),
-        "opened_prs": len(opened_prs_on_date),
-        "opened_issues_external": opened_issues_external,
-        "opened_issues_internal": opened_issues_internal,
-        "opened_issues_bots": opened_issues_bots,
-        "opened_prs_external": opened_prs_external,
-        "opened_prs_internal": opened_prs_internal,
-        "opened_prs_bots": opened_prs_bots,
-    }
 
 
 def backfill_project(
     session: Session,
     project: Project,
+    maintainers: set[str],
+    bots: set[str],
     filtered_issue_ids: set[str] | None = None,
 ) -> None:
     """Backfill snapshots for a single project.
@@ -319,6 +190,8 @@ def backfill_project(
     Args:
         session: Database session
         project: Project to backfill
+        maintainers: Maintainer usernames (as in craft-dashboard.toml)
+        bots: Configured bot usernames
         filtered_issue_ids: Set of external_id strings to exclude from snapshots
 
     """
@@ -356,7 +229,7 @@ def backfill_project(
     current_date = earliest_date
 
     while current_date <= today:
-        metrics = compute_snapshot_for_date(issues, current_date)
+        metrics = compute_snapshot_for_date(issues, current_date, maintainers, bots)
         batch.append(
             {
                 "project_id": project.id,
@@ -380,6 +253,8 @@ def backfill_project(
 def backfill_cross_project(
     session: Session,
     all_projects: list[Project],
+    maintainers: set[str],
+    bots: set[str],
     filtered_issues: dict[str, list[str]] | None = None,
 ) -> None:
     """Compute cross-project aggregate snapshots with true medians.
@@ -449,7 +324,9 @@ def backfill_cross_project(
     batch: list[dict] = []
     total = 0
     for i, snapshot_date in enumerate(all_dates):
-        metrics = compute_snapshot_for_date(all_issues, snapshot_date)
+        metrics = compute_snapshot_for_date(
+            all_issues, snapshot_date, maintainers, bots
+        )
         metrics["project_id"] = agg_project.id
         metrics["snapshot_date"] = snapshot_date
         batch.append(metrics)
@@ -482,6 +359,8 @@ def main() -> None:
 
     config = load_config(Path(settings.config_file))
     filtered_issues: dict[str, list[str]] = config.filtered_issues
+    maintainers = set(config.maintainers)
+    bots = set(getattr(config, "bots", []))
 
     # Convert async URL to sync URL for synchronous SQLAlchemy. The driver is
     # named explicitly: since SQLAlchemy 2.1 a bare postgresql:// resolves to
@@ -508,12 +387,20 @@ def main() -> None:
                 continue
             project_filtered = set(filtered_issues.get(project.name, []))
             backfill_project(
-                session, project, filtered_issue_ids=project_filtered or None
+                session,
+                project,
+                maintainers,
+                bots,
+                filtered_issue_ids=project_filtered or None,
             )
             print("")
 
         backfill_cross_project(
-            session, projects, filtered_issues=filtered_issues or None
+            session,
+            projects,
+            maintainers,
+            bots,
+            filtered_issues=filtered_issues or None,
         )
         print("")
 
