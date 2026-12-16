@@ -1413,6 +1413,45 @@ class TestSemanticSearch:
         assert "issues.state = 'open'" in compiled
 
 
+class TestSemanticSearchExcludesLiteralMatches:
+    """semantic_search negates the literal match when a query is active.
+
+    That keeps the semantic tier to issues the literal search did not already
+    return, so the merged [literal ++ semantic] list can be paginated as one
+    sequence with no issue appearing on two pages.
+    """
+
+    async def test_literal_condition_is_negated_when_search_is_set(self) -> None:
+        session = AsyncMock()
+        session.execute = AsyncMock(return_value=iter([]))
+
+        await IssueRepository(session).semantic_search(
+            query_embedding=[0.1] * 1024,
+            filters=IssueFilters(search="core24", state="open"),
+        )
+
+        (query,) = session.execute.await_args.args
+        compiled = str(query.compile(compile_kwargs={"literal_binds": True}))
+        # The search token appears, under a negation (NOT (...)) rather than
+        # applied as a positive filter.
+        assert "core24" in compiled
+        assert "not (" in compiled.lower()
+
+    async def test_no_literal_condition_without_a_search(self) -> None:
+        session = AsyncMock()
+        session.execute = AsyncMock(return_value=iter([]))
+
+        await IssueRepository(session).semantic_search(
+            query_embedding=[0.1] * 1024,
+            filters=IssueFilters(state="open"),
+        )
+
+        (query,) = session.execute.await_args.args
+        compiled = str(query.compile(compile_kwargs={"literal_binds": True}))
+        # No query means no negated literal-match clause.
+        assert "not (" not in compiled.lower()
+
+
 class TestSearchSortTiebreaker:
     """Every issue sort ends with the primary-key tiebreaker.
 

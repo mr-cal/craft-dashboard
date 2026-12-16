@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Integer as SAInteger
-from sqlalchemy import bindparam, case, cast, func, or_, select
+from sqlalchemy import and_, bindparam, case, cast, func, or_, select
 from sqlalchemy import text as sa_text
 
 from craft_dashboard.models.issue import Issue
@@ -239,6 +239,33 @@ def _has_related_links_expr() -> ColumnElement[bool]:
     )
 
 
+def build_literal_match_condition(
+    filters: IssueFilters,
+) -> ColumnElement[bool] | None:
+    """Return the literal-search match condition, or None when there is no query.
+
+    Shared by IssueRepository.search() (which matches on it) and
+    semantic_search() (which negates it), so the semantic tier never repeats
+    an issue the literal search already returned. Literal matching is
+    intentionally narrow — title, project, and issue number — because ILIKE
+    against long free text is noisy and buries exact matches (e.g. "2078"
+    should surface issue #2078 first, not issues whose body mentions "2078").
+    """
+    if not filters.search:
+        return None
+    token_conditions: list[ColumnElement[bool]] = []
+    for token in filters.search.strip().split():
+        clean = token.lstrip("#")
+        conditions: list[ColumnElement[bool]] = [
+            Issue.title.ilike(f"%{token}%"),
+            Project.name.ilike(f"%{token}%"),
+        ]
+        if clean.isdigit():
+            conditions.append(Issue.external_id == clean)
+        token_conditions.append(or_(*conditions))
+    return and_(*token_conditions)
+
+
 class IssueRepository:
     """Repository for issue-related read queries."""
 
@@ -376,24 +403,9 @@ class IssueRepository:
             query, filters, filtered_issues=self.filtered_issues
         )
 
-        if filters.search:
-            # Literal search is intentionally narrow: only exact-ish matches
-            # on title, project, and issue number. Body/summary/author
-            # relevance is handled by semantic search instead, since ILIKE
-            # matching against long free text is noisy and buries the exact
-            # matches a user is actually looking for (e.g. "2078" should
-            # surface issue #2078 first, not a bunch of unrelated issues
-            # whose body happens to mention "2078").
-            tokens = filters.search.strip().split()
-            for token in tokens:
-                clean = token.lstrip("#")
-                conditions: list[ColumnElement[bool]] = [
-                    Issue.title.ilike(f"%{token}%"),
-                    Project.name.ilike(f"%{token}%"),
-                ]
-                if clean.isdigit():
-                    conditions.append(Issue.external_id == clean)
-                query = query.where(or_(*conditions))
+        literal_cond = build_literal_match_condition(filters)
+        if literal_cond is not None:
+            query = query.where(literal_cond)
 
         count_query = select(func.count()).select_from(query.subquery())
         total = await self.session.scalar(count_query) or 0
@@ -664,16 +676,20 @@ class IssueRepository:
         Uses pgvector's cosine_distance() operator via the HNSW index on
         issues.search_embedding, mirroring the existing find_similar_issues()
         query pattern. Returns [] when there are no matches above the
-        threshold. exclude_issue_ids lets the caller drop issues already
-        present in the literal-search results, since semantic-search results
-        are appended as a second tier after those.
+        threshold.
+
+        When filters.search is set, the literal-search match condition is
+        negated so the returned tier holds only issues the literal search did
+        not already return. The merged [literal ++ semantic] list can then be
+        paginated as one sequence with no issue appearing on two pages.
+        exclude_issue_ids remains for callers that need to drop specific
+        issues for other reasons.
 
         Applies the same active filters (state, project, source, type,
         action, author_role, llm_status, filtered_issues) as
         IssueRepository.search(), so semantic results never leak issues that
         the user has explicitly filtered out (e.g. closed issues while
-        filtering state=open). The free-text search condition itself is not
-        applied here since this *is* the free-text (embedding) search.
+        filtering state=open).
         """
         distance_threshold = 1.0 - similarity_threshold
         exclude_ids = exclude_issue_ids or set()
@@ -704,6 +720,13 @@ class IssueRepository:
         query = _apply_common_filters(
             query, filters, filtered_issues=self.filtered_issues
         )
+        # Exclude literal matches so the semantic tier holds only issues the
+        # literal search did not already return. That lets the merged
+        # [literal ++ semantic] list be paginated as one sequence without an
+        # issue appearing on two pages.
+        literal_cond = build_literal_match_condition(filters)
+        if literal_cond is not None:
+            query = query.where(~literal_cond)
         query = query.order_by(distance.asc()).limit(limit)
 
         result = await self.session.execute(query)

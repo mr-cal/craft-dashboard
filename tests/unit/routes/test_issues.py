@@ -58,7 +58,7 @@ class TestIssueContext:
             sort_by="title",
             page=2,
             search="core24",
-            items_per_page=250,
+            items_per_page=4,
             llm_status="partial_llm",
         )
         result = IssueQueryResult(issues=[], total_count=12, total_pages=3, page=2)
@@ -90,7 +90,7 @@ class TestIssueContext:
             "sort_by": "title",
             "page": 2,
             "total_pages": 3,
-            "per_page": 250,
+            "per_page": 4,
             "filter_scores": "bogus",
             "active_scores": DEFAULT_SCORES.split(","),
             "all_scores": ALL_SCORES,
@@ -98,6 +98,113 @@ class TestIssueContext:
             "filter_llm_status": "partial_llm",
             "total_count": 12,
         }
+
+
+class TestBuildIssueContextTwoTierPagination:
+    """The merged [literal ++ semantic] list is paginated as one sequence.
+
+    Regression: semantic results were appended only on page 1 and truncated
+    to the page size, so when literal matches filled page 1 the semantic tier
+    was unreachable on every later page, while total_count was inflated on
+    every page. The tier now appears on the page that owns it.
+    """
+
+    @staticmethod
+    def _issue(id_: int) -> IssueView:
+        return IssueView(
+            id=id_,
+            project_name="snapcraft",
+            source="github",
+            external_id=str(id_),
+            title=f"issue {id_}",
+            author="bob",
+            issue_type="issue",
+            state="open",
+            url="",
+            summary=None,
+            suggested_action=None,
+            suggested_action_reason=None,
+            scores={},
+            age_days=1,
+        )
+
+    async def test_semantic_tier_appears_on_the_page_that_owns_it(self) -> None:
+        # 25 literal matches (3 pages of 10) plus a 5-issue semantic tier.
+        # The tier owns merged indices 25-29, i.e. page 3.
+        filters = IssueFilters(search="foo", page=3, items_per_page=10)
+        search_result = IssueQueryResult(
+            issues=[self._issue(i) for i in range(21, 26)],
+            total_count=25,
+            total_pages=3,
+            page=3,
+        )
+        tier = [self._issue(i) for i in range(101, 106)]
+
+        with (
+            patch.object(
+                IssueRepository, "search", AsyncMock(return_value=search_result)
+            ),
+            patch.object(
+                IssueRepository, "get_project_names", AsyncMock(return_value=[])
+            ),
+            patch(
+                "craft_dashboard.routes.issues._run_semantic_search",
+                AsyncMock(return_value=tier),
+            ),
+        ):
+            context = await _build_issue_context(
+                _IssueSession(), filters=filters, scores=""
+            )
+
+        # Honest total (25 literal + 5 semantic); page 3 carries the tier.
+        assert context["total_count"] == 30
+        assert context["total_pages"] == 3
+        assert context["page"] == 3
+        assert [i.id for i in context["issues"]] == [
+            21,
+            22,
+            23,
+            24,
+            25,
+            101,
+            102,
+            103,
+            104,
+            105,
+        ]
+
+    async def test_page_one_is_pure_literals_when_the_tier_owns_a_later_page(
+        self,
+    ) -> None:
+        filters = IssueFilters(search="foo", page=1, items_per_page=10)
+        search_result = IssueQueryResult(
+            issues=[self._issue(i) for i in range(1, 11)],
+            total_count=25,
+            total_pages=3,
+            page=1,
+        )
+        tier = [self._issue(i) for i in range(101, 106)]
+
+        with (
+            patch.object(
+                IssueRepository, "search", AsyncMock(return_value=search_result)
+            ),
+            patch.object(
+                IssueRepository, "get_project_names", AsyncMock(return_value=[])
+            ),
+            patch(
+                "craft_dashboard.routes.issues._run_semantic_search",
+                AsyncMock(return_value=tier),
+            ),
+        ):
+            context = await _build_issue_context(
+                _IssueSession(), filters=filters, scores=""
+            )
+
+        # Page 1 is full of literals; the tier lives on page 3, so page 1
+        # shows literals only — but the total is still honest.
+        assert context["total_count"] == 30
+        assert [i.id for i in context["issues"]] == list(range(1, 11))
 
 
 class TestIssueList:
@@ -564,7 +671,6 @@ class TestRunSemanticSearch:
         kwargs = {
             "session": _IssueSession(),
             "filters": filters,
-            "existing_issue_ids": set(),
             "embedding_api_key": "test-key",
             "embedding_model": "openai/text-embedding-3-small",
             "top_n": 10,

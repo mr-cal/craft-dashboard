@@ -184,19 +184,22 @@ async def _run_semantic_search(
     session: AsyncSession,
     *,
     filters: IssueFilters,
-    existing_issue_ids: set[int],
     embedding_api_key: str,
     embedding_model: str,
     top_n: int,
     similarity_threshold: float,
     filtered_issues: dict[str, list[str]] | None = None,
 ) -> list[IssueView]:
-    """Return semantically-similar issues not already in existing_issue_ids.
+    """Return the semantic-only tier for the query.
 
-    Truncated/invalid queries are handled by the caller (query length is
-    capped before this is called). Any embedding/query failure is logged and
-    treated as "no semantic results" rather than failing the whole page, so
-    a flaky OpenRouter call never breaks basic issue-list browsing.
+    semantic_search negates the literal-match condition, so these are issues
+    the literal search did not already return — the merged [literal ++
+    semantic] list can then be paginated as one sequence with no issue
+    appearing on two pages. Truncated/invalid queries are handled by the
+    caller (query length is capped before this is called). Any embedding/
+    query failure is logged and treated as "no semantic results" rather than
+    failing the whole page, so a flaky OpenRouter call never breaks basic
+    issue-list browsing.
     """
     query = filters.search.strip()
     if not query or not embedding_api_key:
@@ -221,7 +224,6 @@ async def _run_semantic_search(
         return await repo.semantic_search(
             query_embedding=query_embedding,
             filters=filters,
-            exclude_issue_ids=existing_issue_ids,
             limit=top_n,
             similarity_threshold=similarity_threshold,
         )
@@ -256,37 +258,54 @@ async def _build_issue_context(
     result = await repo.search(filters)
     project_names = await repo.get_project_names()
 
-    combined_issues = result.issues
-    total_count = result.total_count
-    total_pages = result.total_pages
+    items_per_page = filters.items_per_page
+    literal_total = result.total_count
 
     if filters.search.strip():
-        semantic_issues = await _run_semantic_search(
+        # The semantic tier is the top-N issues similar to the query that the
+        # literal search did not return (semantic_search negates the literal
+        # match). It is fetched whenever a query is present because its size
+        # feeds total_count/total_pages, which must stay consistent across
+        # pages. The merged [literal ++ semantic] list is paginated as one
+        # sequence: literal matches first, then the semantic tier.
+        semantic_tier = await _run_semantic_search(
             session,
             filters=filters,
-            existing_issue_ids={issue.id for issue in result.issues},
             embedding_api_key=embedding_api_key,
             embedding_model=semantic_search_embedding_model,
             top_n=semantic_search_top_n,
             similarity_threshold=semantic_search_similarity_threshold,
             filtered_issues=filtered_issues,
         )
-        if semantic_issues:
-            total_count += len(semantic_issues)
-            if filters.items_per_page > 0:
-                total_pages = max(
-                    result.total_pages, math.ceil(total_count / filters.items_per_page)
-                )
-
-        if result.page == 1:
-            combined_issues = [*result.issues, *semantic_issues]
-            if (
-                filters.items_per_page > 0
-                and len(combined_issues) > filters.items_per_page
-            ):
-                combined_issues = combined_issues[: filters.items_per_page]
+        total_count = literal_total + len(semantic_tier)
+        if items_per_page > 0:
+            total_pages = max(1, math.ceil(total_count / items_per_page))
+            current_page = min(filters.page, total_pages)
         else:
-            combined_issues = result.issues
+            total_pages = 1
+            current_page = 1
+
+        if items_per_page <= 0:
+            # Unbounded: every literal match, then the whole semantic tier.
+            combined_issues = [*result.issues, *semantic_tier]
+        else:
+            # The semantic tier occupies merged indices
+            # [literal_total, total_count); slice this page out of it.
+            page_start = (current_page - 1) * items_per_page
+            page_end = page_start + items_per_page
+            # repo.search returns the literal page clamped to the literal
+            # pages; on a pure-semantic page those clamped literals do not
+            # belong here.
+            literal_slice = result.issues if page_start < literal_total else []
+            sem_lo = max(page_start, literal_total) - literal_total
+            sem_hi = min(page_end, total_count) - literal_total
+            semantic_slice = semantic_tier[sem_lo:sem_hi] if sem_hi > sem_lo else []
+            combined_issues = [*literal_slice, *semantic_slice]
+    else:
+        combined_issues = result.issues
+        total_count = literal_total
+        total_pages = result.total_pages
+        current_page = result.page
 
     normalized_scores = scores.strip()
     active_scores: list[str] = [
@@ -310,7 +329,7 @@ async def _build_issue_context(
         "filter_author_role": filters.author_role,
         "filter_search": filters.search,
         "sort_by": filters.sort_by,
-        "page": result.page,
+        "page": current_page,
         "total_pages": total_pages,
         "per_page": filters.items_per_page,
         "filter_scores": scores,
