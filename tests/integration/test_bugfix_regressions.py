@@ -6,18 +6,21 @@ the behaviour that regressed.
 
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from datetime import date
 
 import pytest
-from craft_dashboard.app import create_app
+from craft_dashboard.app import _TEMPLATES_DIR, create_app
 from craft_dashboard.config import DashboardConfig
 from craft_dashboard.dependencies import get_db_session
 from craft_dashboard.models.llm_evaluation import LLMEvaluation
+from craft_dashboard.models.snapshot import Snapshot
 from craft_dashboard.models.views import IssueFilters
 from craft_dashboard.repositories.issue_repository import (
     MAX_ITEMS_PER_PAGE,
     IssueRepository,
 )
 from fastapi import FastAPI
+from fastapi.templating import Jinja2Templates
 from fastapi.testclient import TestClient
 from sqlalchemy.dialects.sqlite.base import SQLiteTypeCompiler
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -125,21 +128,47 @@ async def test_per_page_all_is_capped(test_db_session: AsyncSession) -> None:
     assert len(result.issues) == 5
 
 
-def test_trend_chart_json_escapes_script_tags(test_client: TestClient) -> None:
-    """B2: chart data was emitted with `| safe`, allowing script breakout.
+async def test_trend_chart_route_renders_with_seeded_data(
+    test_db_session: AsyncSession, test_client: TestClient
+) -> None:
+    """The trends chart route renders its inline-data partial for real.
 
-    Jinja's `tojson` escapes `<` and `>`, so a project name containing a
-    closing script tag cannot terminate the surrounding block.
+    This test used to skip itself on 404 whenever the (function-scoped,
+    empty) database had no all-projects data — which was always, so the
+    B2 escaping guard never ran. Seed the data instead of skipping.
     """
+    project = make_project(name="all-projects", category="aggregate", display_order=-1)
+    test_db_session.add(project)
+    await test_db_session.flush()
+    test_db_session.add(Snapshot(project_id=project.id, snapshot_date=date(2024, 6, 1)))
+    await test_db_session.commit()
+
     response = test_client.get("/stats/trends/chart?project=all-projects")
 
-    if response.status_code == 404:
-        pytest.skip("no trend data seeded for all-projects")
-
+    assert response.status_code == 200
     assert (
         "</script>"
         not in response.text.split("<script>", 1)[-1].rsplit("</script>", 1)[0]
     )
+
+
+def test_trend_chart_partial_escapes_script_breakout() -> None:
+    """B2: chart data must never break out of the inline <script> block.
+
+    The route's chart data is dates and numbers and cannot carry a
+    payload, so render the partial directly with a hostile label: the
+    template's `tojson` filter must emit it escaped (\\u003c), not raw.
+    """
+    templates = Jinja2Templates(directory=str(_TEMPLATES_DIR))
+    html = templates.get_template("stats/partials/trend_chart.html").render(
+        chart_data={
+            "labels": ["</script><script>alert(1)</script>"],
+            "datasets": [],
+        },
+    )
+
+    assert "<script>alert(1)</script>" not in html
+    assert "\\u003c/script\\u003e" in html
 
 
 def test_engagement_forum_payload_is_escaped(test_client: TestClient) -> None:
