@@ -497,11 +497,13 @@ class TestVelocity:
 
         assert velocity["contributor_avg_baseline"] is None
 
-    async def test_unparseable_comment_timestamp_counts_as_a_response_in_baseline(
+    async def test_unparseable_comment_timestamp_does_not_clear_the_waiting_baseline(
         self, test_db_session: AsyncSession
     ) -> None:
-        # NOTE: looks suspect -- a malformed `created_at` on a maintainer
-        # comment is treated as "responded", so bad data improves the metric.
+        # A malformed `created_at` on a maintainer comment is skipped rather
+        # than treated as "responded", so bad data can no longer silently clear
+        # the waiting flag. The PR stays in the first-response baseline; with it
+        # as the only contributor, that baseline equals the contributor one.
         project = await _add_project(test_db_session)
         test_db_session.add(
             make_issue(
@@ -517,7 +519,7 @@ class TestVelocity:
         velocity = (await _metrics(test_db_session, config))["velocity"]
 
         assert velocity["contributor_avg_baseline"] == 205
-        assert velocity["first_response_avg_baseline"] is None
+        assert velocity["first_response_avg_baseline"] == 205
 
 
 # ---------------------------------------------------------------------------
