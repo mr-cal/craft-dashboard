@@ -256,14 +256,6 @@ class TestCollectDependenciesExceptionHandling:
     """Tests for collect_dependencies() exception handling."""
 
     @staticmethod
-    def _fake_insert(_table) -> MagicMock:
-        stmt = MagicMock()
-        stmt.excluded = MagicMock()
-        stmt.values.return_value = stmt
-        stmt.on_conflict_do_update.return_value = stmt
-        return stmt
-
-    @staticmethod
     def _make_contents(text: str) -> MagicMock:
         contents = MagicMock()
         contents.decoded_content = text.encode()
@@ -311,11 +303,6 @@ class TestCollectDependenciesExceptionHandling:
         collector.gh.get_repo.return_value = self._make_repo(get_contents)
         session = self._make_session()
 
-        mocker.patch(
-            "sqlalchemy.dialects.postgresql.insert",
-            side_effect=self._fake_insert,
-        )
-
         count = await collector.collect_dependencies("repo", 1, ["main"], session)
 
         assert count == 1
@@ -336,11 +323,6 @@ class TestCollectDependenciesExceptionHandling:
         collector.gh = MagicMock()
         collector.gh.get_repo.return_value = self._make_repo(get_contents)
         session = self._make_session()
-
-        mocker.patch(
-            "sqlalchemy.dialects.postgresql.insert",
-            side_effect=self._fake_insert,
-        )
 
         with pytest.raises(RuntimeError, match="boom"):
             await collector.collect_dependencies("repo", 1, ["main"], session)
@@ -368,11 +350,6 @@ class TestCollectDependenciesExceptionHandling:
         collector.gh.get_repo.return_value = self._make_repo(get_contents)
         session = self._make_session()
 
-        mocker.patch(
-            "sqlalchemy.dialects.postgresql.insert",
-            side_effect=self._fake_insert,
-        )
-
         count = await collector.collect_dependencies("repo", 1, ["main"], session)
 
         assert count == 0
@@ -394,11 +371,6 @@ class TestCollectDependenciesExceptionHandling:
         collector.gh = MagicMock()
         collector.gh.get_repo.return_value = self._make_repo(get_contents)
         session = self._make_session()
-
-        mocker.patch(
-            "sqlalchemy.dialects.postgresql.insert",
-            side_effect=self._fake_insert,
-        )
 
         with pytest.raises(RuntimeError, match="boom"):
             await collector.collect_dependencies("repo", 1, ["main"], session)

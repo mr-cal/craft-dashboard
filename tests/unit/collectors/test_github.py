@@ -21,6 +21,7 @@ from craft_dashboard.models.issue_activity import IssueActivity
 from github import GithubException
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.dialects.sqlite.base import SQLiteTypeCompiler
+from sqlalchemy.sql.dml import Insert
 
 from tests.factories import make_issue, make_project
 
@@ -286,14 +287,6 @@ class TestCollectIssuesExceptionHandling:
         session.commit = AsyncMock()
         return session
 
-    @staticmethod
-    def _fake_insert(_table) -> MagicMock:
-        stmt = MagicMock()
-        stmt.excluded = MagicMock()
-        stmt.values.return_value = stmt
-        stmt.on_conflict_do_update.return_value = stmt
-        return stmt
-
     async def test_collect_issues_catches_github_exception_fetching_comments(
         self, mocker
     ) -> None:
@@ -309,11 +302,6 @@ class TestCollectIssuesExceptionHandling:
             "craft_dashboard.collectors.github._fetch_issue_comments",
             side_effect=GithubException(500, {"message": "boom"}),
         )
-        mocker.patch(
-            "sqlalchemy.dialects.postgresql.insert",
-            side_effect=self._fake_insert,
-        )
-
         count = await collector.collect_issues("repo", 1, session, state="all")
 
         assert count == 1
@@ -334,11 +322,6 @@ class TestCollectIssuesExceptionHandling:
             "craft_dashboard.collectors.github._fetch_issue_comments",
             side_effect=RuntimeError("boom"),
         )
-        mocker.patch(
-            "sqlalchemy.dialects.postgresql.insert",
-            side_effect=self._fake_insert,
-        )
-
         with pytest.raises(RuntimeError, match="boom"):
             await collector.collect_issues("repo", 1, session, state="all")
 
@@ -353,11 +336,6 @@ class TestCollectIssuesExceptionHandling:
         collector.gh = MagicMock()
         collector.gh.get_repo.return_value = repo
         session = self._make_session()
-
-        mocker.patch(
-            "sqlalchemy.dialects.postgresql.insert",
-            side_effect=self._fake_insert,
-        )
 
         count = await collector.collect_issues("repo", 1, session, state="all")
 
@@ -375,11 +353,6 @@ class TestCollectIssuesExceptionHandling:
         collector.gh = MagicMock()
         collector.gh.get_repo.return_value = repo
         session = self._make_session()
-
-        mocker.patch(
-            "sqlalchemy.dialects.postgresql.insert",
-            side_effect=self._fake_insert,
-        )
 
         with pytest.raises(RuntimeError, match="boom"):
             await collector.collect_issues("repo", 1, session, state="all")
@@ -403,14 +376,6 @@ class TestCollectIssuesRefreshBehavior:
         gh_issue.html_url = f"https://github.com/canonical/repo/issues/{number}"
         gh_issue.pull_request = None
         return gh_issue
-
-    @staticmethod
-    def _fake_insert(_table) -> MagicMock:
-        stmt = MagicMock()
-        stmt.excluded = MagicMock()
-        stmt.values.return_value = stmt
-        stmt.on_conflict_do_update.return_value = stmt
-        return stmt
 
     async def test_full_refresh_does_not_skip_when_due_count_is_zero(
         self, mocker
@@ -454,11 +419,6 @@ class TestCollectIssuesRefreshBehavior:
             "craft_dashboard.collectors.github._fetch_closing_references",
             return_value=[],
         )
-        mocker.patch(
-            "sqlalchemy.dialects.postgresql.insert",
-            side_effect=self._fake_insert,
-        )
-
         count = await collector.collect_issues("repo", 1, session, state="full")
 
         assert count == 1
@@ -510,11 +470,6 @@ class TestCollectIssuesRefreshBehavior:
             "craft_dashboard.collectors.github._fetch_closing_references",
             return_value=[],
         )
-        mocker.patch(
-            "sqlalchemy.dialects.postgresql.insert",
-            side_effect=self._fake_insert,
-        )
-
         count = await collector.collect_issues("repo", 1, session, state="all")
 
         assert count == 1
@@ -564,11 +519,6 @@ class TestCollectIssuesRefreshBehavior:
             "craft_dashboard.collectors.github._fetch_closing_references",
             return_value=[],
         )
-        mocker.patch(
-            "sqlalchemy.dialects.postgresql.insert",
-            side_effect=self._fake_insert,
-        )
-
         count = await collector.collect_issues("repo", 1, session, state="full")
 
         assert count == 1
@@ -863,7 +813,6 @@ class TestCollectIssuesGraphQLOpenPath:
             return_value=iter([]),
         )
 
-        insert = mocker.patch("sqlalchemy.dialects.postgresql.insert")
         session = AsyncMock()
         db_open_mock = MagicMock()
         db_open_mock.fetchall.return_value = []
@@ -879,7 +828,11 @@ class TestCollectIssuesGraphQLOpenPath:
         count = await collector.collect_issues("repo", 1, session, state="open")
 
         assert count == 0
-        insert.assert_not_called()
+        # The unchanged item must not be staged: no INSERT reaches the session.
+        assert not any(
+            isinstance(call.args[0], Insert)
+            for call in session.execute.call_args_list
+        )
         collector.gh.get_repo.assert_not_called()
         session.commit.assert_awaited_once()
 
@@ -1077,7 +1030,6 @@ class TestCollectIssuesGraphQLOpenPath:
             },
         )
 
-        mocker.patch("sqlalchemy.dialects.postgresql.insert")
 
         count = await collector.collect_issues(
             "repo", 1, session, state="open", collection_run_id=42
