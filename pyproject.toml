@@ -114,6 +114,12 @@ markers = [
     "e2e: end-to-end tests requiring a live LXD VM",
     "slow: tests that take a long time to run",
 ]
+# Fail hung tests instead of eating CI time: the slowest tests here run in
+# single-digit seconds (a misconfigured double once made two tests sleep
+# through real 90s retry backoffs), so 60s is generous. Individual tests
+# can opt out with @pytest.mark.timeout(N); the e2e target passes
+# --timeout=300 on the command line, which overrides this.
+timeout = 60
 
 [tool.coverage.run]
 branch = true
