@@ -23,6 +23,7 @@ import time
 from collections.abc import Awaitable, Callable
 
 import click
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 # Add project root to path
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
@@ -53,6 +54,72 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)-8s %(name)s: %(message)s",
 )
 logger = logging.getLogger(__name__)
+
+
+async def _run_source(
+    session_factory: async_sessionmaker[AsyncSession],
+    source_name: str,
+    make_collector_call: Callable[[int], Awaitable[CollectionStats]],
+) -> CollectionStats:
+    """Run one source's collection under its own health record; return stats.
+
+    Creates the CollectionRun, invokes the collector, and finalizes the run
+    record with the outcome. When a genuine run for this source is already
+    active — a concurrent invocation claimed it between the up-front wait and
+    this create — abort the whole invocation (SystemExit) rather than start a
+    racing second pass that would race the watermark advance.
+    """
+    run = await _create_collection_run(source_name, session_factory)
+    if run is None:
+        logger.warning(
+            "Collection run for %s is already active; skipping this invocation",
+            source_name,
+        )
+        raise SystemExit(1)
+    try:
+        source_stats = await make_collector_call(run.id)
+    except Exception as exc:
+        await _finish_collection_run(
+            run,
+            session_factory,
+            status=CollectionRunStatus.FAILED,
+            projects_processed=0,
+            issues_collected=0,
+            errors=[{"source": source_name, "error": _summarize_exception(exc)}],
+        )
+        raise
+
+    await _finish_collection_run(
+        run,
+        session_factory,
+        status=CollectionRunStatus.COMPLETED,
+        projects_processed=len(source_stats.projects_processed),
+        issues_collected=source_stats.issues_collected,
+        errors=source_stats.errors,
+    )
+    return source_stats
+
+
+async def _ensure_source_available(
+    session_factory: async_sessionmaker[AsyncSession],
+    source_name: str,
+) -> None:
+    """Wait for *source_name* to be free, aborting the invocation if it is not.
+
+    Shared by the rotation and scheduled branches so the "poll briefly for the
+    in-progress run, then give up with SystemExit(1)" concurrency policy lives
+    in one place instead of being duplicated per branch.
+    """
+    existing_running = await _wait_for_source_available(session_factory, source_name)
+    if existing_running is not None:
+        logger.warning(
+            "Collection run %s already in progress for %s (started %s); "
+            "skipping this invocation",
+            existing_running.id,
+            source_name,
+            existing_running.started_at,
+        )
+        raise SystemExit(1)
 
 
 async def _main(
@@ -97,47 +164,6 @@ async def _main(
         run_started_at = time.monotonic()
         stats = CollectionStats()
 
-        async def _run_source(
-            source_name: str,
-            make_collector_call: Callable[[int], Awaitable[CollectionStats]],
-        ) -> CollectionStats:
-            run = await _create_collection_run(source_name, session_factory)
-            if run is None:
-                # A genuine run for this source is already active (the up-front
-                # wait reported the source free, but a concurrent invocation —
-                # e.g. an admin refresh racing a cron pass — claimed it first).
-                # Do not start a racing second pass that would race the
-                # watermark advance.
-                logger.warning(
-                    "Collection run for %s is already active; skipping this invocation",
-                    source_name,
-                )
-                raise SystemExit(1)
-            try:
-                source_stats = await make_collector_call(run.id)
-            except Exception as exc:
-                await _finish_collection_run(
-                    run,
-                    session_factory,
-                    status=CollectionRunStatus.FAILED,
-                    projects_processed=0,
-                    issues_collected=0,
-                    errors=[
-                        {"source": source_name, "error": _summarize_exception(exc)}
-                    ],
-                )
-                raise
-
-            await _finish_collection_run(
-                run,
-                session_factory,
-                status=CollectionRunStatus.COMPLETED,
-                projects_processed=len(source_stats.projects_processed),
-                issues_collected=source_stats.issues_collected,
-                errors=source_stats.errors,
-            )
-            return source_stats
-
         if mode == "rotation":
             # Continuous rotation: pick exactly one project+source pair
             # (across both GitHub and Launchpad) — whichever has gone
@@ -154,18 +180,7 @@ async def _main(
                 logger.warning("Rotation: no projects found; nothing to refresh")
             else:
                 _project_id, project_name, target_source = target
-                existing_running = await _wait_for_source_available(
-                    session_factory, target_source
-                )
-                if existing_running is not None:
-                    logger.warning(
-                        "Collection run %s already in progress for %s (started %s); "
-                        "skipping this invocation",
-                        existing_running.id,
-                        target_source,
-                        existing_running.started_at,
-                    )
-                    raise SystemExit(1)
+                await _ensure_source_available(session_factory, target_source)
 
                 logger.info(
                     "Rotation: selected %s (%s) for full refresh",
@@ -176,6 +191,7 @@ async def _main(
                     lp_name = project_name.removesuffix(" (launchpad)")
                     stats.merge(
                         await _run_source(
+                            session_factory,
                             "launchpad",
                             lambda run_id, _lp=lp_name: _collect_launchpad(
                                 config,
@@ -195,6 +211,7 @@ async def _main(
                 else:
                     stats.merge(
                         await _run_source(
+                            session_factory,
                             "github",
                             lambda run_id, _pn=project_name: _collect_github(
                                 settings,
@@ -228,22 +245,12 @@ async def _main(
             # invocation would need this loosened to per-source skipping instead
             # of an all-or-nothing abort.
             for source_name in sources_to_check:
-                existing_running = await _wait_for_source_available(
-                    session_factory,
-                    source_name,
-                )
-                if existing_running is not None:
-                    logger.warning(
-                        "Collection run %s already in progress for %s (started %s); skipping this invocation",
-                        existing_running.id,
-                        source_name,
-                        existing_running.started_at,
-                    )
-                    raise SystemExit(1)
+                await _ensure_source_available(session_factory, source_name)
 
             if source in ("all", "github"):
                 stats.merge(
                     await _run_source(
+                        session_factory,
                         "github",
                         lambda run_id: _collect_github(
                             settings,
@@ -262,6 +269,7 @@ async def _main(
             if source in ("all", "launchpad"):
                 stats.merge(
                     await _run_source(
+                        session_factory,
                         "launchpad",
                         lambda run_id: _collect_launchpad(
                             config,
