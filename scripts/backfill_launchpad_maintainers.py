@@ -53,7 +53,7 @@ def main(dry_run: bool) -> None:
     logger.info("launchpad-maintainers: %s", sorted(maintainers))
 
     sync_db_url = settings.database_url.replace(
-        "postgresql+asyncpg://", "postgresql://"
+        "postgresql+asyncpg://", "postgresql+psycopg2://"
     )
     engine = create_engine(sync_db_url)
 

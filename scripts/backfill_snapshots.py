@@ -483,9 +483,12 @@ def main() -> None:
     config = load_config(Path(settings.config_file))
     filtered_issues: dict[str, list[str]] = config.filtered_issues
 
-    # Convert async URL to sync URL for synchronous SQLAlchemy
+    # Convert async URL to sync URL for synchronous SQLAlchemy. The driver is
+    # named explicitly: since SQLAlchemy 2.1 a bare postgresql:// resolves to
+    # psycopg (v3), which the image does not ship (see the matching fix in
+    # alembic/env.py).
     sync_db_url = settings.database_url.replace(
-        "postgresql+asyncpg://", "postgresql://"
+        "postgresql+asyncpg://", "postgresql+psycopg2://"
     )
 
     engine = create_engine(sync_db_url, echo=False)

@@ -69,7 +69,7 @@ def main(projects: tuple[str, ...], dry_run: bool, force_all: bool) -> None:
     """Backfill content_hash for issues missing it (or all, with --all)."""
     settings = Settings()
     sync_db_url = settings.database_url.replace(
-        "postgresql+asyncpg://", "postgresql://"
+        "postgresql+asyncpg://", "postgresql+psycopg2://"
     )
     engine = create_engine(sync_db_url)
 

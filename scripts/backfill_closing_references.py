@@ -69,7 +69,7 @@ def main(projects: tuple[str, ...], dry_run: bool, force_all: bool) -> None:
     settings = Settings()
     # Convert async URL to sync URL for synchronous SQLAlchemy
     sync_db_url = settings.database_url.replace(
-        "postgresql+asyncpg://", "postgresql://"
+        "postgresql+asyncpg://", "postgresql+psycopg2://"
     )
     engine = create_engine(sync_db_url)
 

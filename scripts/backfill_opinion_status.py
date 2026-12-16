@@ -61,7 +61,7 @@ def main(projects: tuple[str, ...], dry_run: bool) -> None:
     """Backfill state for Launchpad 'Opinion' bugs stuck as 'open'."""
     settings = Settings()
     sync_db_url = settings.database_url.replace(
-        "postgresql+asyncpg://", "postgresql://"
+        "postgresql+asyncpg://", "postgresql+psycopg2://"
     )
     engine = create_engine(sync_db_url)
 
