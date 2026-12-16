@@ -14,7 +14,7 @@ from craft_dashboard.models.issue_activity import IssueActivity
 from craft_dashboard.models.llm_evaluation import LLMEvaluation
 from craft_dashboard.models.project import Project
 from craft_dashboard.models.refresh_schedule import RefreshSchedule
-from craft_dashboard.services import admin_service as admin_service_module
+from craft_dashboard.services import admin_collection as admin_collection_module
 from craft_dashboard.services.admin_service import AdminService
 from sqlalchemy import select
 from sqlalchemy.dialects.sqlite.base import SQLiteTypeCompiler
@@ -200,7 +200,7 @@ class TestAdminService:
         await _seed_admin_data(test_db_session)
 
         with patch(
-            "craft_dashboard.services.admin_service.datetime", FrozenStatsDateTime
+            "craft_dashboard.services.admin_tokens.datetime", FrozenStatsDateTime
         ):
             stats = await AdminService(test_db_session).get_token_stats(days=7)
 
@@ -219,7 +219,7 @@ class TestAdminService:
         await _seed_admin_data(test_db_session)
 
         with patch(
-            "craft_dashboard.services.admin_service.datetime", FrozenStatsDateTime
+            "craft_dashboard.services.admin_tokens.datetime", FrozenStatsDateTime
         ):
             stats = await AdminService(test_db_session).get_seven_day_token_stats()
 
@@ -239,7 +239,7 @@ class TestAdminService:
         await _seed_admin_data(test_db_session)
 
         with patch(
-            "craft_dashboard.services.admin_service.datetime", FrozenStatsDateTime
+            "craft_dashboard.services.admin_collection.datetime", FrozenStatsDateTime
         ):
             FrozenStatsDateTime.frozen_now = datetime(2025, 1, 10, 12, 0, tzinfo=UTC)
             refresh_list = await AdminService(
@@ -315,7 +315,7 @@ class TestAdminService:
         await test_db_session.flush()
 
         with patch(
-            "craft_dashboard.services.admin_service.datetime", FrozenStatsDateTime
+            "craft_dashboard.services.admin_collection.datetime", FrozenStatsDateTime
         ):
             FrozenStatsDateTime.frozen_now = now
             refresh_list = await AdminService(
@@ -357,10 +357,10 @@ class TestAdminService:
         "1 day ago" instead of "today".
         """
         with patch(
-            "craft_dashboard.services.admin_service.datetime", FrozenStatsDateTime
+            "craft_dashboard.services.admin_collection.datetime", FrozenStatsDateTime
         ):
             FrozenStatsDateTime.frozen_now = datetime(2025, 1, 10, 12, 0, tzinfo=UTC)
-            assert admin_service_module._days_delta(ts) == expected
+            assert admin_collection_module._days_delta(ts) == expected
 
 
 class TestGetRecentIssueActivity:
@@ -709,11 +709,11 @@ class TestGetApiBudget:
         """
         with (
             patch(
-                "craft_dashboard.services.admin_service.Settings",
+                "craft_dashboard.services.admin_collection.Settings",
                 return_value=SimpleNamespace(github_token=""),
             ) as settings,
             patch(
-                "craft_dashboard.services.admin_service.GitHubCollector"
+                "craft_dashboard.services.admin_collection.GitHubCollector"
             ) as collector,
         ):
             budget = await AdminService(test_db_session).get_api_budget()
@@ -735,14 +735,14 @@ class TestGetApiBudget:
 
         with (
             patch(
-                "craft_dashboard.services.admin_service.Settings",
+                "craft_dashboard.services.admin_collection.Settings",
                 return_value=SimpleNamespace(github_token=api_token),
             ),
             patch(
-                "craft_dashboard.services.admin_service.GitHubCollector"
+                "craft_dashboard.services.admin_collection.GitHubCollector"
             ) as collector,
             patch(
-                "craft_dashboard.services.admin_service.asyncio.to_thread"
+                "craft_dashboard.services.admin_collection.asyncio.to_thread"
             ) as to_thread,
         ):
             to_thread.return_value = expected_budget
@@ -849,11 +849,11 @@ class TestLLMServiceStatus:
         """No recorded activity yet (e.g. right after a fresh deploy)."""
         with (
             patch(
-                "craft_dashboard.services.admin_service.get_eval_activity",
+                "craft_dashboard.services.admin_evaluations.get_eval_activity",
                 return_value=(None, None),
             ),
             patch(
-                "craft_dashboard.services.admin_service.get_quota_pause_until",
+                "craft_dashboard.services.admin_evaluations.get_quota_pause_until",
                 return_value=None,
             ),
         ):
@@ -875,15 +875,16 @@ class TestLLMServiceStatus:
         last_result = now - timedelta(seconds=40)
         with (
             patch(
-                "craft_dashboard.services.admin_service.get_eval_activity",
+                "craft_dashboard.services.admin_evaluations.get_eval_activity",
                 return_value=(last_poll, last_result),
             ),
             patch(
-                "craft_dashboard.services.admin_service.get_quota_pause_until",
+                "craft_dashboard.services.admin_evaluations.get_quota_pause_until",
                 return_value=None,
             ),
             patch(
-                "craft_dashboard.services.admin_service.datetime", FrozenStatsDateTime
+                "craft_dashboard.services.admin_evaluations.datetime",
+                FrozenStatsDateTime,
             ),
         ):
             FrozenStatsDateTime.frozen_now = now
@@ -905,15 +906,16 @@ class TestLLMServiceStatus:
         resume_at = now + timedelta(minutes=20)
         with (
             patch(
-                "craft_dashboard.services.admin_service.get_eval_activity",
+                "craft_dashboard.services.admin_evaluations.get_eval_activity",
                 return_value=(last_poll, None),
             ),
             patch(
-                "craft_dashboard.services.admin_service.get_quota_pause_until",
+                "craft_dashboard.services.admin_evaluations.get_quota_pause_until",
                 return_value=resume_at,
             ),
             patch(
-                "craft_dashboard.services.admin_service.datetime", FrozenStatsDateTime
+                "craft_dashboard.services.admin_evaluations.datetime",
+                FrozenStatsDateTime,
             ),
         ):
             FrozenStatsDateTime.frozen_now = now
@@ -930,15 +932,16 @@ class TestLLMServiceStatus:
         last_poll = now - timedelta(minutes=10)
         with (
             patch(
-                "craft_dashboard.services.admin_service.get_eval_activity",
+                "craft_dashboard.services.admin_evaluations.get_eval_activity",
                 return_value=(last_poll, None),
             ),
             patch(
-                "craft_dashboard.services.admin_service.get_quota_pause_until",
+                "craft_dashboard.services.admin_evaluations.get_quota_pause_until",
                 return_value=None,
             ),
             patch(
-                "craft_dashboard.services.admin_service.datetime", FrozenStatsDateTime
+                "craft_dashboard.services.admin_evaluations.datetime",
+                FrozenStatsDateTime,
             ),
         ):
             FrozenStatsDateTime.frozen_now = now
@@ -1009,7 +1012,7 @@ class TestLLMServiceStatus:
         await test_db_session.commit()
 
         with patch(
-            "craft_dashboard.services.admin_service.get_eval_activity",
+            "craft_dashboard.services.admin_evaluations.get_eval_activity",
             return_value=(None, None),
         ):
             status = await AdminService(test_db_session).get_llm_service_status()
@@ -1101,7 +1104,7 @@ class TestLLMServiceStatus:
         await test_db_session.commit()
 
         with patch(
-            "craft_dashboard.services.admin_service.get_eval_activity",
+            "craft_dashboard.services.admin_evaluations.get_eval_activity",
             return_value=(None, None),
         ):
             status = await AdminService(test_db_session).get_llm_service_status()
@@ -1214,7 +1217,7 @@ class TestDailyEvaluationStats:
         await _seed_admin_data(test_db_session)
 
         with patch(
-            "craft_dashboard.services.admin_service.datetime", FrozenStatsDateTime
+            "craft_dashboard.services.admin_evaluations.datetime", FrozenStatsDateTime
         ):
             FrozenStatsDateTime.frozen_now = datetime(2025, 1, 10, 12, 0, tzinfo=UTC)
             stats = await AdminService(test_db_session).get_daily_evaluation_stats(
@@ -1229,7 +1232,7 @@ class TestDailyEvaluationStats:
         await _seed_admin_data(test_db_session)
 
         with patch(
-            "craft_dashboard.services.admin_service.datetime", FrozenStatsDateTime
+            "craft_dashboard.services.admin_evaluations.datetime", FrozenStatsDateTime
         ):
             FrozenStatsDateTime.frozen_now = datetime(2025, 1, 10, 12, 0, tzinfo=UTC)
             stats = await AdminService(test_db_session).get_daily_evaluation_stats(
@@ -1243,7 +1246,7 @@ class TestDailyEvaluationStats:
         await _seed_admin_data(test_db_session)
 
         with patch(
-            "craft_dashboard.services.admin_service.datetime", FrozenStatsDateTime
+            "craft_dashboard.services.admin_evaluations.datetime", FrozenStatsDateTime
         ):
             FrozenStatsDateTime.frozen_now = datetime(2025, 1, 10, 12, 0, tzinfo=UTC)
             stats = await AdminService(test_db_session).get_daily_evaluation_stats(
@@ -1288,7 +1291,7 @@ class TestDailyEvaluationStats:
         await test_db_session.commit()
 
         with patch(
-            "craft_dashboard.services.admin_service.datetime", FrozenStatsDateTime
+            "craft_dashboard.services.admin_evaluations.datetime", FrozenStatsDateTime
         ):
             FrozenStatsDateTime.frozen_now = datetime(2025, 1, 10, 12, 0, tzinfo=UTC)
             stats = await AdminService(test_db_session).get_daily_evaluation_stats(
@@ -1332,7 +1335,7 @@ class TestQueueDepthHistory:
         await test_db_session.commit()
 
         with patch(
-            "craft_dashboard.services.admin_service.datetime", FrozenStatsDateTime
+            "craft_dashboard.services.admin_evaluations.datetime", FrozenStatsDateTime
         ):
             FrozenStatsDateTime.frozen_now = now
             history = await AdminService(test_db_session).get_queue_depth_history(
@@ -1363,7 +1366,7 @@ class TestQueueDepthHistory:
         await test_db_session.commit()
 
         with patch(
-            "craft_dashboard.services.admin_service.datetime", FrozenStatsDateTime
+            "craft_dashboard.services.admin_evaluations.datetime", FrozenStatsDateTime
         ):
             FrozenStatsDateTime.frozen_now = now
             history = await AdminService(test_db_session).get_queue_depth_history()
