@@ -39,6 +39,47 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
             item.add_marker(skip_e2e)
 
 
+def _skip_reason(report: pytest.TestReport) -> str:
+    """Extract a skip's reason from its longrepr, whatever shape it has.
+
+    Marker skips carry a ``(path, lineno, reason)`` tuple; runtime
+    ``pytest.skip()`` calls carry a plain string. An empty or missing
+    reason is reported as such — a skip with no reason is exactly the
+    kind of silently-disabled test this summary exists to surface.
+    """
+    longrepr = report.longrepr
+    if isinstance(longrepr, tuple) and len(longrepr) >= 3:
+        reason = str(longrepr[2])
+    elif isinstance(longrepr, str):
+        reason = longrepr
+    elif longrepr is not None and hasattr(longrepr, "reason"):
+        reason = str(longrepr.reason)
+    else:
+        reason = ""
+    reason = reason.removeprefix("Skipped: ").strip()
+    return reason or "(no reason given)"
+
+
+def pytest_terminal_summary(terminalreporter, config) -> None:
+    """Print skipped tests grouped by reason with counts.
+
+    A bare "78 skipped" in the summary hides which tests are silently
+    disabled; this makes every skip's reason visible at a glance, so a
+    regression test that skips itself when its seed data is missing
+    cannot hide inside the skip count.
+    """
+    skips = terminalreporter.stats.get("skipped", [])
+    if not skips:
+        return
+    counts: dict[str, int] = {}
+    for report in skips:
+        reason = _skip_reason(report)
+        counts[reason] = counts.get(reason, 0) + 1
+    terminalreporter.write_sep("=", f"skip breakdown ({len(skips)} total)")
+    for reason, count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
+        terminalreporter.write_line(f"{count:4d}  {reason}")
+
+
 @pytest.fixture
 def fixtures_dir() -> pathlib.Path:
     """Path to test fixtures directory."""
