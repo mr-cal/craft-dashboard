@@ -2,6 +2,7 @@
 
 import logging
 from datetime import UTC, date, datetime, timedelta
+from statistics import median
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,23 +32,21 @@ def _increment_counts(
         counts[f"{prefix}_{type_key}_bots"] += 1
 
 
-def _get_median_date(dates: list[datetime]) -> datetime:
-    """Return the median datetime from a list."""
-    sorted_dates = sorted(dates)
-    n = len(sorted_dates)
-    if n % 2 == 0:
-        reference = datetime(year=2000, month=1, day=1, tzinfo=UTC)
-        mid1 = sorted_dates[n // 2 - 1]
-        mid2 = sorted_dates[n // 2]
-        return reference + sum((d - reference for d in [mid1, mid2]), timedelta()) / 2
-    return sorted_dates[n // 2]
-
-
 def _get_median_age(dates: list[datetime], reference_date: datetime) -> int | None:
-    """Return the median age in days, or None if the list is empty."""
-    if dates:
-        return (reference_date - _get_median_date(dates)).days
-    return None
+    """Return the median age in whole calendar days, or None if empty.
+
+    Per-item calendar-day difference (reference date minus creation date),
+    then the median — not the age of a median datetime. An issue created
+    10 calendar days ago is 10 days old regardless of its time of day;
+    flooring the elapsed duration instead reports 9 for an afternoon
+    creation and drifts a day away from the backfilled history, which
+    uses this same calendar-day rule (scripts/backfill_snapshots.py).
+    """
+    if not dates:
+        return None
+    reference = reference_date.date()
+    ages = [(reference - d.date()).days for d in dates]
+    return int(median(ages))
 
 
 def _record_open_item(

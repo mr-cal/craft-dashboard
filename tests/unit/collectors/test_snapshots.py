@@ -1,6 +1,6 @@
 """Tests for the snapshot generator."""
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from unittest.mock import AsyncMock, patch
 
 from craft_dashboard.collectors.snapshots import (
@@ -212,6 +212,24 @@ class TestComputeSnapshotCounts:
         result = compute_snapshot_counts(issues=issues, maintainers=set(), today=_TODAY)
 
         assert result["median_issue_age"] == 100
+
+    def test_median_age_counts_calendar_days_not_elapsed_time(self) -> None:
+        """An afternoon creation is a full calendar day old, not floored elapsed.
+
+        Regression: the median used to floor the elapsed duration from
+        reference midnight, so issues created after 00:00 read a day
+        younger than the backfilled history, which uses calendar-day
+        differences. Existing tests used midnight timestamps, which is why
+        the drift went unnoticed.
+        """
+        issues = [_issue("open", created_days_ago=10)]
+        issues[0]["created_at"] = datetime.combine(
+            _TODAY, time(14, 30), tzinfo=UTC
+        ) - timedelta(days=10)
+
+        result = compute_snapshot_counts(issues=issues, maintainers=set(), today=_TODAY)
+
+        assert result["median_issue_age"] == 10
 
     def test_median_age_multiple_issues(self) -> None:
         """Three open issues with ages 10, 20, 30 days -> median == 20."""
@@ -623,7 +641,13 @@ class TestComputeSnapshotCounts:
         assert result["median_age_bots"] == 40
 
     def test_median_age_combines_issues_and_prs(self) -> None:
-        """Combined median_age should combine issues and PRs using the median-date algorithm."""
+        """Combined median_age combines issues and PRs by calendar-day age.
+
+        The timestamps carry times of day on purpose: the issue was created
+        23:00 the previous day, so it is 1 calendar day old (not the 0 an
+        elapsed-time floor reports), and the combined median of {1, 2}
+        truncates to 1 like the backfilled history's median.
+        """
         issues = [
             {
                 **_issue("open", author="external-user", created_days_ago=0),
@@ -646,8 +670,8 @@ class TestComputeSnapshotCounts:
             today=_TODAY,
         )
 
-        assert result["median_issue_age"] == 0
-        assert result["median_pr_age"] == 1
+        assert result["median_issue_age"] == 1
+        assert result["median_pr_age"] == 2
         assert result["median_age"] == 1
 
     def test_median_age_per_group_with_mixed_items(self) -> None:
