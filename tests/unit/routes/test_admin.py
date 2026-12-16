@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from craft_dashboard.app import create_app
 from craft_dashboard.dependencies import get_db_session
+from craft_dashboard.routes import admin as admin_routes
 from craft_dashboard.routes.admin import _verify_origin
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -705,3 +706,30 @@ class TestAdminPage:
             '<div class="row">\n  <div class="col-12">\n    <h3>Daily invalidations by signal</h3>'
             in response.text
         )
+
+
+class TestSpawnBackground:
+    """_spawn_background holds a strong reference to the task until it ends.
+
+    Regression: the ``asyncio.create_task`` result was discarded and asyncio
+    keeps only a weak reference to a task — a fire-and-forget task (the refresh
+    subprocess) could be garbage-collected before it ever ran.
+    """
+
+    async def test_retains_task_while_running_and_releases_on_completion(self) -> None:
+        admin_routes._background_tasks.clear()
+
+        async def _work():
+            return "done"
+
+        task = admin_routes._spawn_background(_work())
+        try:
+            # Held by a strong reference while the task is alive.
+            assert task in admin_routes._background_tasks
+            await task
+            # The done callback is scheduled via call_soon; let the loop run it.
+            await asyncio.sleep(0)
+            # Released once the task completes.
+            assert task not in admin_routes._background_tasks
+        finally:
+            admin_routes._background_tasks.clear()

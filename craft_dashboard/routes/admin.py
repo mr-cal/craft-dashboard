@@ -6,7 +6,8 @@ import logging
 import pathlib
 import sys
 import urllib.parse
-from typing import TYPE_CHECKING
+from collections.abc import Coroutine
+from typing import TYPE_CHECKING, Any
 
 import requests
 from fastapi import APIRouter, Depends, Form, Header, Query, Request
@@ -40,6 +41,25 @@ router = APIRouter(prefix="/admin", tags=["Admin"])
 _ADMIN_SESSION_COOKIE = "admin_session"
 _LOG_SERVICE_UNITS: list[str] = ["collect-data", "craft-dashboard", "run-llm"]
 _ADMIN_PAGE_SIZE = 10
+
+#: Strong references to fire-and-forget background tasks. asyncio keeps only a
+#: weak reference to a task, so an unreferenced one can be garbage-collected
+#: mid-execution — the refresh subprocess would then never actually run. Each
+#: task removes itself from this set when it completes.
+_background_tasks: set[asyncio.Task] = set()
+
+
+def _spawn_background(coro: Coroutine[Any, Any, Any]) -> asyncio.Task:
+    """Run *coro* as a task, retaining a strong reference until it completes.
+
+    asyncio keeps only a weak reference to a task, so a fire-and-forget task
+    with no other reference can be garbage-collected mid-execution. The done
+    callback releases the reference once the task finishes.
+    """
+    task = asyncio.create_task(coro)
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+    return task
 
 
 class AdminActionResponse(BaseModel):
@@ -389,7 +409,7 @@ async def trigger_refresh(
     if params.mode:
         cmd += ["--mode", params.mode]
 
-    asyncio.create_task(
+    _spawn_background(
         asyncio.create_subprocess_exec(
             *cmd,
             stdout=asyncio.subprocess.DEVNULL,
