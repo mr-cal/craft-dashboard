@@ -54,53 +54,11 @@ class _NaiveClosedAtDateTime(datetime):
 class TestComputeSnapshotCounts:
     """Tests for compute_snapshot_counts."""
 
-    def test_empty_issues(self) -> None:
+    def test_empty_issues(self, zero_snapshot_counts: dict[str, int]) -> None:
         """No issues produces all-zero counts."""
         result = compute_snapshot_counts(issues=[], maintainers=set())
 
-        assert result == {
-            "open_issues": 0,
-            "open_prs": 0,
-            "open_issues_external": 0,
-            "open_issues_internal": 0,
-            "open_prs_external": 0,
-            "open_prs_internal": 0,
-            "open_issues_bots": 0,
-            "open_prs_bots": 0,
-            "open_bugs": 0,
-            "median_issue_age": 0,
-            "median_pr_age": 0,
-            "nm_median_issue_age": 0,
-            "nm_median_pr_age": 0,
-            "median_issue_age_internal": 0,
-            "median_pr_age_internal": 0,
-            "median_issue_age_bots": 0,
-            "median_pr_age_bots": 0,
-            "median_age": 0,
-            "nm_median_age": 0,
-            "median_age_internal": 0,
-            "median_age_bots": 0,
-            "closed_issues": 0,
-            "closed_prs": 0,
-            "closed_issues_external": 0,
-            "closed_issues_internal": 0,
-            "closed_prs_external": 0,
-            "closed_prs_internal": 0,
-            "closed_issues_bots": 0,
-            "closed_prs_bots": 0,
-            "merged_prs": 0,
-            "merged_prs_external": 0,
-            "merged_prs_internal": 0,
-            "merged_prs_bots": 0,
-            "opened_issues": 0,
-            "opened_prs": 0,
-            "opened_issues_external": 0,
-            "opened_issues_internal": 0,
-            "opened_prs_external": 0,
-            "opened_prs_internal": 0,
-            "opened_issues_bots": 0,
-            "opened_prs_bots": 0,
-        }
+        assert result == zero_snapshot_counts
 
     def test_counts_open_issues(self) -> None:
         """Counts open issues correctly."""

@@ -5,49 +5,6 @@ from datetime import UTC, date, datetime, timedelta
 from craft_dashboard.collectors.snapshots import compute_snapshot_counts
 
 _TODAY = date(2024, 6, 1)
-_ZERO_COUNTS = {
-    "open_issues": 0,
-    "open_prs": 0,
-    "open_issues_external": 0,
-    "open_issues_internal": 0,
-    "open_prs_external": 0,
-    "open_prs_internal": 0,
-    "open_issues_bots": 0,
-    "open_prs_bots": 0,
-    "open_bugs": 0,
-    "median_issue_age": 0,
-    "median_pr_age": 0,
-    "nm_median_issue_age": 0,
-    "nm_median_pr_age": 0,
-    "median_issue_age_internal": 0,
-    "median_pr_age_internal": 0,
-    "median_issue_age_bots": 0,
-    "median_pr_age_bots": 0,
-    "median_age": 0,
-    "nm_median_age": 0,
-    "median_age_internal": 0,
-    "median_age_bots": 0,
-    "closed_issues": 0,
-    "closed_prs": 0,
-    "closed_issues_external": 0,
-    "closed_issues_internal": 0,
-    "closed_prs_external": 0,
-    "closed_prs_internal": 0,
-    "closed_issues_bots": 0,
-    "closed_prs_bots": 0,
-    "merged_prs": 0,
-    "merged_prs_external": 0,
-    "merged_prs_internal": 0,
-    "merged_prs_bots": 0,
-    "opened_issues": 0,
-    "opened_prs": 0,
-    "opened_issues_external": 0,
-    "opened_issues_internal": 0,
-    "opened_prs_external": 0,
-    "opened_prs_internal": 0,
-    "opened_issues_bots": 0,
-    "opened_prs_bots": 0,
-}
 
 
 def _make_issue(
@@ -293,10 +250,10 @@ class TestRealisticSnapshotScenarios:
         assert result["median_issue_age_bots"] == 10
         assert result["median_issue_age"] == 50
 
-    def test_empty_issues_list(self) -> None:
+    def test_empty_issues_list(self, zero_snapshot_counts: dict[str, int]) -> None:
         result = compute_snapshot_counts([], set(), today=_TODAY)
 
-        assert result == _ZERO_COUNTS
+        assert result == zero_snapshot_counts
 
     def test_closed_only_today(self) -> None:
         issues = _make_issues(

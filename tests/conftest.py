@@ -93,3 +93,55 @@ async def test_db_session(test_db_engine: AsyncEngine) -> AsyncSession:
 
     async with session_factory() as session:
         yield session
+
+
+@pytest.fixture
+def zero_snapshot_counts() -> dict[str, int]:
+    """The canonical all-zero snapshot-counts payload (empty-input contract).
+
+    Shared by the unit and integration snapshot tests so adding a count field
+    updates one expected shape, not one copy per file.
+    """
+    return {
+        "open_issues": 0,
+        "open_prs": 0,
+        "open_issues_external": 0,
+        "open_issues_internal": 0,
+        "open_prs_external": 0,
+        "open_prs_internal": 0,
+        "open_issues_bots": 0,
+        "open_prs_bots": 0,
+        "open_bugs": 0,
+        "median_issue_age": 0,
+        "median_pr_age": 0,
+        "nm_median_issue_age": 0,
+        "nm_median_pr_age": 0,
+        "median_issue_age_internal": 0,
+        "median_pr_age_internal": 0,
+        "median_issue_age_bots": 0,
+        "median_pr_age_bots": 0,
+        "median_age": 0,
+        "nm_median_age": 0,
+        "median_age_internal": 0,
+        "median_age_bots": 0,
+        "closed_issues": 0,
+        "closed_prs": 0,
+        "closed_issues_external": 0,
+        "closed_issues_internal": 0,
+        "closed_prs_external": 0,
+        "closed_prs_internal": 0,
+        "closed_issues_bots": 0,
+        "closed_prs_bots": 0,
+        "merged_prs": 0,
+        "merged_prs_external": 0,
+        "merged_prs_internal": 0,
+        "merged_prs_bots": 0,
+        "opened_issues": 0,
+        "opened_prs": 0,
+        "opened_issues_external": 0,
+        "opened_issues_internal": 0,
+        "opened_prs_external": 0,
+        "opened_prs_internal": 0,
+        "opened_issues_bots": 0,
+        "opened_prs_bots": 0,
+    }
