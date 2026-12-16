@@ -25,18 +25,18 @@ lint:  ## Lint with ruff and check types with ty
 	uv run ty check $(SOURCES)
 
 .PHONY: test
-test:  ## Run all tests
-	uv run pytest
+test:  ## Run all tests in parallel
+	uv run pytest -n auto -q
 
 .PHONY: test-fast
-test-fast:  ## Run unit tests in parallel (quick inner-loop feedback)
-	uv run pytest tests/unit -n auto -q -p no:cacheprovider
+test-fast:  ## Run unit tests only (micro-iteration while editing)
+	uv run pytest tests/unit -n auto -q
 
 .PHONY: check
-check:  ## Format, lint, and run fast tests — the default pre-commit gate
+check:  ## Format, lint, and run the full test suite — the pre-commit gate
 	$(MAKE) format
 	$(MAKE) lint
-	$(MAKE) test-fast
+	$(MAKE) test
 
 .PHONY: dist
 dist:  ## Build source distribution and wheel packages, and verify with twine

@@ -42,12 +42,15 @@ about to change.
 ## Before completing any task
 
 ```bash
-make check     # format + lint + fast unit tests, the usual inner loop
-make test      # the full suite, before you call the task done
+make check     # format + lint + the full test suite, the usual inner loop
+make test      # the full suite on its own
 ```
 
-`make check` expands to `make format`, `make lint`, and `make test-fast`. Both must
-pass. Report pre-existing failures rather than fixing unrelated code.
+`make check` expands to `make format`, `make lint`, and `make test`. Both must
+pass. Report pre-existing failures rather than fixing unrelated code. The suite
+runs in parallel and includes the integration/characterization tests, so a green
+`make check` means the whole suite is green — the inner loop cannot miss a
+characterization update the way a unit-only gate could.
 
 `make lint` also runs `lint-imports`, which enforces the layering above from the
 contracts in `pyproject.toml`. If it fails, move the shared code down a layer rather
@@ -98,9 +101,9 @@ it is not finished.
 
 ```bash
 make setup      # install dependencies
-make test-fast  # unit tests in parallel, seconds
-make test       # unit + integration, no external services needed
-make check      # format, lint, and fast tests — the pre-commit gate
+make test-fast  # unit tests only — micro-iteration while editing
+make test       # full suite (unit + integration), parallel, no external services
+make check      # format, lint, and the full suite — the pre-commit gate
 ```
 
 Unit and integration tests run against in-memory SQLite and need no credentials.
