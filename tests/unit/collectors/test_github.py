@@ -378,6 +378,42 @@ class TestCollectIssuesRefreshBehavior:
         gh_issue.pull_request = None
         return gh_issue
 
+    @staticmethod
+    def _make_count_result(value: int) -> MagicMock:
+        result = MagicMock()
+        result.scalar_one.return_value = value
+        return result
+
+    def _make_refresh_decision_session(
+        self, due: int, total: int, closed: int, items: int = 1
+    ) -> AsyncMock:
+        """Session scripted for the ``_rest_issue_source`` decision reads.
+
+        The execute sequence mirrors the collector's query order: the three
+        counts, then one freshness read plus one upsert slot per item to
+        fetch. When the collector's read order changes, this is the one place
+        to update — the individual tests only vary the count values.
+        """
+
+        def _fresh_result() -> MagicMock:
+            result = MagicMock()
+            result.scalar_one_or_none.return_value = None
+            result.one_or_none.return_value = None
+            return result
+
+        session = AsyncMock()
+        session.execute = AsyncMock(
+            side_effect=[
+                self._make_count_result(due),
+                self._make_count_result(total),
+                self._make_count_result(closed),
+            ]
+            + [result for _ in range(items) for result in (_fresh_result(), None)]
+        )
+        session.add = MagicMock()
+        session.commit = AsyncMock()
+        return session
+
     async def test_full_refresh_does_not_skip_when_due_count_is_zero(
         self, mocker
     ) -> None:
@@ -388,29 +424,7 @@ class TestCollectIssuesRefreshBehavior:
         collector.gh = MagicMock()
         collector.gh.get_repo.return_value = repo
 
-        due_count_result = MagicMock()
-        due_count_result.scalar_one.return_value = 0
-        total_count_result = MagicMock()
-        total_count_result.scalar_one.return_value = 5
-        closed_count_result = MagicMock()
-        closed_count_result.scalar_one.return_value = 2
-
-        existing_result = MagicMock()
-        existing_result.scalar_one_or_none.return_value = None
-        existing_result.one_or_none.return_value = None
-
-        session = AsyncMock()
-        session.execute = AsyncMock(
-            side_effect=[
-                due_count_result,
-                total_count_result,
-                closed_count_result,
-                existing_result,
-                None,
-            ]
-        )
-        session.add = MagicMock()
-        session.commit = AsyncMock()
+        session = self._make_refresh_decision_session(due=0, total=5, closed=2, items=1)
 
         mocker.patch(
             "craft_dashboard.collectors.github._fetch_issue_comments",
@@ -439,29 +453,9 @@ class TestCollectIssuesRefreshBehavior:
 
         # Scenario: Phase A inserted open issues, so total_count > 0 and due_count == 0,
         # but closed_count == 0 (no closed issues yet collected).
-        due_count_result = MagicMock()
-        due_count_result.scalar_one.return_value = 0
-        total_count_result = MagicMock()
-        total_count_result.scalar_one.return_value = 10
-        closed_count_result = MagicMock()
-        closed_count_result.scalar_one.return_value = 0
-
-        existing_result = MagicMock()
-        existing_result.scalar_one_or_none.return_value = None
-        existing_result.one_or_none.return_value = None
-
-        session = AsyncMock()
-        session.execute = AsyncMock(
-            side_effect=[
-                due_count_result,
-                total_count_result,
-                closed_count_result,
-                existing_result,
-                None,
-            ]
+        session = self._make_refresh_decision_session(
+            due=0, total=10, closed=0, items=1
         )
-        session.add = MagicMock()
-        session.commit = AsyncMock()
 
         mocker.patch(
             "craft_dashboard.collectors.github._fetch_issue_comments",
@@ -488,29 +482,9 @@ class TestCollectIssuesRefreshBehavior:
         collector.gh = MagicMock()
         collector.gh.get_repo.return_value = repo
 
-        due_count_result = MagicMock()
-        due_count_result.scalar_one.return_value = 0
-        total_count_result = MagicMock()
-        total_count_result.scalar_one.return_value = 100
-        closed_count_result = MagicMock()
-        closed_count_result.scalar_one.return_value = 50
-
-        existing_result = MagicMock()
-        existing_result.scalar_one_or_none.return_value = None
-        existing_result.one_or_none.return_value = None
-
-        session = AsyncMock()
-        session.execute = AsyncMock(
-            side_effect=[
-                due_count_result,
-                total_count_result,
-                closed_count_result,
-                existing_result,
-                None,
-            ]
+        session = self._make_refresh_decision_session(
+            due=0, total=100, closed=50, items=1
         )
-        session.add = MagicMock()
-        session.commit = AsyncMock()
 
         mocker.patch(
             "craft_dashboard.collectors.github._fetch_issue_comments",
@@ -533,20 +507,8 @@ class TestCollectIssuesRefreshBehavior:
         collector.gh = MagicMock()
         collector.gh.get_repo.return_value = repo
 
-        due_count_result = MagicMock()
-        due_count_result.scalar_one.return_value = 0
-        total_count_result = MagicMock()
-        total_count_result.scalar_one.return_value = 10
-        closed_count_result = MagicMock()
-        closed_count_result.scalar_one.return_value = 5
-
-        session = AsyncMock()
-        session.execute = AsyncMock(
-            side_effect=[
-                due_count_result,
-                total_count_result,
-                closed_count_result,
-            ]
+        session = self._make_refresh_decision_session(
+            due=0, total=10, closed=5, items=0
         )
 
         count = await collector.collect_issues("repo", 1, session, state="all")
@@ -803,8 +765,7 @@ class TestCollectIssuesGraphQLOpenPath:
         assert count == 0
         # The unchanged item must not be staged: no INSERT reaches the session.
         assert not any(
-            isinstance(call.args[0], Insert)
-            for call in session.execute.call_args_list
+            isinstance(call.args[0], Insert) for call in session.execute.call_args_list
         )
         collector.gh.get_repo.assert_not_called()
         session.commit.assert_awaited_once()
@@ -963,7 +924,6 @@ class TestCollectIssuesGraphQLOpenPath:
                 }
             },
         )
-
 
         count = await collector.collect_issues(
             "repo", 1, session, state="open", collection_run_id=42
