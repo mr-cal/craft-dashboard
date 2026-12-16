@@ -8,6 +8,8 @@ import pytest
 from craft_dashboard.collectors.snapshots import compute_snapshot_counts
 from craft_dashboard.models.issue import Issue
 
+from tests.factories import make_snapshot_issue
+
 MODULE_PATH = (
     pathlib.Path(__file__).resolve().parents[3] / "scripts" / "backfill_snapshots.py"
 )
@@ -30,7 +32,7 @@ def _make_issue(
     labels: list[str] | None = None,
     state: str | None = None,
 ) -> Issue:
-    """Create a minimal Issue for compute_snapshot_for_date."""
+    """Idiom wrapper: days-ago midnight rows for compute_snapshot_for_date."""
     created_at = datetime.combine(
         _SNAPSHOT_DATE - timedelta(days=created_days_ago),
         datetime.min.time(),
@@ -43,21 +45,17 @@ def _make_issue(
             datetime.min.time(),
             tzinfo=UTC,
         )
-    return Issue(
-        project_id=1,
-        source="github",
+    return make_snapshot_issue(
         external_id=f"test-{id(object())}",
         issue_type=issue_type,
-        title="test",
         state=state
         if state is not None
         else ("open" if closed_at is None else "closed"),
         author=author,
         author_is_bot=author_is_bot,
-        labels=labels or [],
+        labels=labels,
         created_at=created_at,
         closed_at=closed_at,
-        last_fetched_at=datetime.now(tz=UTC),
     )
 
 

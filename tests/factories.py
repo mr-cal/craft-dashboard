@@ -87,6 +87,79 @@ def make_issue(
     )
 
 
+def make_issue_dict(
+    *,
+    issue_type: str = "issue",
+    state: str = "open",
+    author: str = "user1",
+    author_is_bot: bool = False,
+    labels: list[str] | None = None,
+    created_at: datetime | None = None,
+    closed_at: datetime | None = None,
+    **kwargs: Any,
+) -> dict:
+    """Build an issue payload in the shape the snapshot counters read.
+
+    Single source for the dict shape ``compute_snapshot_counts`` and
+    ``_filter_issues_for_date`` consume: created_at/closed_at as
+    datetimes (the counters derive calendar-day ages and same-day events
+    from them), the persisted state, and the author-classification
+    inputs. Tests that need a fixed reference date compute the
+    datetimes themselves so the fixtures stay deterministic.
+    """
+    return {
+        "issue_type": issue_type,
+        "state": state,
+        "author": author,
+        "author_is_bot": author_is_bot,
+        "labels": [] if labels is None else labels,
+        "created_at": created_at,
+        "closed_at": closed_at,
+        **kwargs,
+    }
+
+
+def make_snapshot_issue(
+    *,
+    project_id: int = 1,
+    source: str = "github",
+    external_id: str = "1",
+    issue_type: str = "issue",
+    state: str = "open",
+    author: str = "test-author",
+    author_is_bot: bool = False,
+    labels: list[str] | None = None,
+    created_at: datetime | None = None,
+    closed_at: datetime | None = None,
+    **kwargs: Any,
+) -> Issue:
+    """Build an ORM Issue carrying the columns the backfill reads.
+
+    Mirrors :func:`make_issue_dict`'s fields in the row shape
+    ``scripts/backfill_snapshots.py`` selects (attribute access on its
+    narrow projection), so script tests and counter tests cannot drift
+    on which fields author classification depends on. ``created_at``
+    defaults to now-minus-30d like :func:`make_issue`; snapshot tests
+    pass deterministic dates.
+    """
+    now = datetime.now(tz=UTC)
+    return Issue(
+        project_id=project_id,
+        source=source,
+        external_id=external_id,
+        issue_type=issue_type,
+        title="test",
+        state=state,
+        author=author,
+        author_is_bot=author_is_bot,
+        labels=[] if labels is None else labels,
+        created_at=created_at or now - timedelta(days=30),
+        closed_at=closed_at,
+        last_fetched_at=now,
+        **kwargs,
+    )
+
+
 def make_evaluation(
     *,
     issue_id: int = 1,

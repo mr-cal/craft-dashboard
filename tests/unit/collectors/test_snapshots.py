@@ -10,6 +10,8 @@ from craft_dashboard.collectors.snapshots import (
     compute_snapshot_counts,
 )
 
+from tests.factories import make_issue_dict
+
 _TODAY = date(2024, 6, 1)
 
 
@@ -24,23 +26,19 @@ def _issue(
     author_is_bot=False,
     reference_date=_TODAY,
 ):
-    created_at = datetime.combine(
-        reference_date, datetime.min.time(), tzinfo=UTC
-    ) - timedelta(days=created_days_ago)
-    closed_at = None
-    if closed_days_ago is not None:
-        closed_at = datetime.combine(
-            reference_date, datetime.min.time(), tzinfo=UTC
-        ) - timedelta(days=closed_days_ago)
-    return {
-        "issue_type": issue_type,
-        "state": state,
-        "author": author,
-        "author_is_bot": author_is_bot,
-        "labels": labels or [],
-        "created_at": created_at,
-        "closed_at": closed_at,
-    }
+    """Idiom wrapper: days-ago timestamps at midnight around a reference."""
+    base = datetime.combine(reference_date, datetime.min.time(), tzinfo=UTC)
+    return make_issue_dict(
+        issue_type=issue_type,
+        state=state,
+        author=author,
+        author_is_bot=author_is_bot,
+        labels=labels,
+        created_at=base - timedelta(days=created_days_ago),
+        closed_at=None
+        if closed_days_ago is None
+        else base - timedelta(days=closed_days_ago),
+    )
 
 
 class _NaiveClosedAtDateTime(datetime):

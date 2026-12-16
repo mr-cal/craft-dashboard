@@ -15,6 +15,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from tests.factories import make_issue_dict
+
 _TODAY = date(2024, 6, 1)
 
 
@@ -33,16 +35,14 @@ def _open_item(
     author: str = "contributor",
     author_is_bot: bool = False,
 ) -> dict:
-    """Build a minimal open issue or PR payload."""
-    return {
-        "issue_type": issue_type,
-        "state": "open",
-        "author": author,
-        "author_is_bot": author_is_bot,
-        "labels": [],
-        "created_at": created_at,
-        "closed_at": None,
-    }
+    """Idiom wrapper: an open payload at an exact created_at."""
+    return make_issue_dict(
+        issue_type=issue_type,
+        state="open",
+        author=author,
+        author_is_bot=author_is_bot,
+        created_at=created_at,
+    )
 
 
 def _closed_item(
@@ -53,16 +53,15 @@ def _closed_item(
     author: str = "contributor",
     author_is_bot: bool = False,
 ) -> dict:
-    """Build a minimal closed issue or PR payload."""
-    return {
-        "issue_type": issue_type,
-        "state": "merged" if issue_type == "pull_request" else "closed",
-        "author": author,
-        "author_is_bot": author_is_bot,
-        "labels": [],
-        "created_at": created_at or closed_at - timedelta(days=30),
-        "closed_at": closed_at,
-    }
+    """Idiom wrapper: a closed/merged payload at an exact closed_at."""
+    return make_issue_dict(
+        issue_type=issue_type,
+        state="merged" if issue_type == "pull_request" else "closed",
+        author=author,
+        author_is_bot=author_is_bot,
+        created_at=created_at or closed_at - timedelta(days=30),
+        closed_at=closed_at,
+    )
 
 
 def starcraft_get_median_age(
