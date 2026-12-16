@@ -55,6 +55,17 @@ class TestRetryAfterSeconds:
     def test_parses_header(self) -> None:
         assert retry_after_seconds(_status_error(429, {"Retry-After": "12"})) == 12.0
 
+    def test_caps_absurd_delay(self) -> None:
+        """A misbehaving server cannot stall a run with a years-long delay.
+
+        The value is clamped to _RETRY_AFTER_MAX_SECONDS (300.0) rather than
+        passed through verbatim.
+        """
+        assert (
+            retry_after_seconds(_status_error(429, {"Retry-After": "999999999"}))
+            == 300.0
+        )
+
     def test_missing_header(self) -> None:
         assert retry_after_seconds(_status_error(429)) is None
 

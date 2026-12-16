@@ -72,12 +72,21 @@ def doubling_backoff_schedule(
     return tuple(waits)
 
 
+#: Upper bound for a server-sent ``Retry-After`` delta. A misbehaving or
+#: malicious server can ask for an absurd delay (years); capping keeps a single
+#: retry wait bounded. Legitimate rate-limit values from the APIs this app calls
+#: (Discourse, OpenRouter, the local LLM server) are far below this, and the
+#: callers' default exponential backoffs already max out at 30-120s.
+_RETRY_AFTER_MAX_SECONDS = 300.0
+
+
 def retry_after_seconds(exc: BaseException) -> float | None:
     """Return the ``Retry-After`` delay from a response, if it carries one.
 
     Only the delta-seconds form is handled; the HTTP-date form is rare in
     the APIs this app calls, and falling back to exponential backoff for it
-    is safe.
+    is safe. The value is capped at ``_RETRY_AFTER_MAX_SECONDS`` so a server
+    cannot stall a run with an absurd delay.
     """
     if not isinstance(exc, httpx.HTTPStatusError):
         return None
@@ -85,7 +94,7 @@ def retry_after_seconds(exc: BaseException) -> float | None:
     if not retry_after:
         return None
     try:
-        return float(retry_after)
+        return min(float(retry_after), _RETRY_AFTER_MAX_SECONDS)
     except ValueError:
         return None
 
