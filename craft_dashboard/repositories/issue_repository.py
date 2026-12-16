@@ -18,6 +18,7 @@ from craft_dashboard.models.views import IssueFilters, IssueQueryResult, IssueVi
 from craft_dashboard.repositories.issue_filters import build_excluded_issues_condition
 
 if TYPE_CHECKING:
+    from sqlalchemy.engine import Row
     from sqlalchemy.ext.asyncio import AsyncSession
     from sqlalchemy.sql import Select
     from sqlalchemy.sql.elements import ColumnElement
@@ -131,6 +132,45 @@ def _normalize_scores(
         if int_val is not None:
             normalized["quick_win"] = int_val
     return normalized
+
+
+def _build_issue_view(row: Row) -> IssueView:
+    """Map a joined issue query row onto an IssueView.
+
+    The row's first column is the Issue; the rest are evaluation and derived
+    columns. Shared by search() and semantic_search() so the two read paths
+    cannot drift on which fields populate the view.
+    """
+    issue = row[0]
+    scores = _normalize_scores(row.scores)
+    return IssueView(
+        id=issue.id,
+        project_name=row.project_name,
+        source=issue.source,
+        external_id=issue.external_id,
+        title=issue.title,
+        author=issue.author,
+        issue_type=issue.issue_type,
+        state=issue.state,
+        url=issue.url,
+        summary=row.summary,
+        suggested_action=row.suggested_action,
+        suggested_action_reason=row.suggested_action_reason,
+        scores=scores,
+        age_days=_compute_age_days(issue.created_at),
+        labels=list(issue.labels or []),
+        created_at=issue.created_at,
+        updated_at=issue.updated_at,
+        closed_at=issue.closed_at,
+        author_is_maintainer=issue.author_is_maintainer,
+        author_is_bot=issue.author_is_bot,
+        actionability=scores.get("actionability"),
+        complexity=scores.get("complexity"),
+        impact=scores.get("impact"),
+        quick_win=_to_int_score(scores.get("quick_win")),
+        confidence=scores.get("confidence"),
+        has_related_links=bool(getattr(row, "has_related_links", False)),
+    )
 
 
 def _serialize_evaluation(evaluation: LLMEvaluation) -> dict[str, Any]:
@@ -472,41 +512,7 @@ class IssueRepository:
 
         result = await self.session.execute(query)
 
-        issues = []
-        for row in result:
-            issue = row[0]
-            scores = _normalize_scores(row.scores)
-            has_related_links = bool(row[6])
-            issues.append(
-                IssueView(
-                    id=issue.id,
-                    project_name=row.project_name,
-                    source=issue.source,
-                    external_id=issue.external_id,
-                    title=issue.title,
-                    author=issue.author,
-                    issue_type=issue.issue_type,
-                    state=issue.state,
-                    url=issue.url,
-                    summary=row.summary,
-                    suggested_action=row.suggested_action,
-                    suggested_action_reason=row.suggested_action_reason,
-                    scores=scores,
-                    age_days=_compute_age_days(issue.created_at),
-                    labels=list(issue.labels or []),
-                    created_at=issue.created_at,
-                    updated_at=issue.updated_at,
-                    closed_at=issue.closed_at,
-                    author_is_maintainer=issue.author_is_maintainer,
-                    author_is_bot=issue.author_is_bot,
-                    actionability=scores.get("actionability"),
-                    complexity=scores.get("complexity"),
-                    impact=scores.get("impact"),
-                    quick_win=_to_int_score(scores.get("quick_win")),
-                    confidence=scores.get("confidence"),
-                    has_related_links=has_related_links,
-                )
-            )
+        issues = [_build_issue_view(row) for row in result]
 
         return IssueQueryResult(
             issues=issues,
@@ -731,42 +737,7 @@ class IssueRepository:
 
         result = await self.session.execute(query)
 
-        issues = []
-        for row in result:
-            issue = row[0]
-            scores = _normalize_scores(row.scores)
-            has_related_links = bool(getattr(row, "has_related_links", False))
-            issues.append(
-                IssueView(
-                    id=issue.id,
-                    project_name=row.project_name,
-                    source=issue.source,
-                    external_id=issue.external_id,
-                    title=issue.title,
-                    author=issue.author,
-                    issue_type=issue.issue_type,
-                    state=issue.state,
-                    url=issue.url,
-                    summary=row.summary,
-                    suggested_action=row.suggested_action,
-                    suggested_action_reason=row.suggested_action_reason,
-                    scores=scores,
-                    age_days=_compute_age_days(issue.created_at),
-                    labels=list(issue.labels or []),
-                    created_at=issue.created_at,
-                    updated_at=issue.updated_at,
-                    closed_at=issue.closed_at,
-                    author_is_maintainer=issue.author_is_maintainer,
-                    author_is_bot=issue.author_is_bot,
-                    actionability=scores.get("actionability"),
-                    complexity=scores.get("complexity"),
-                    confidence=scores.get("confidence"),
-                    impact=scores.get("impact"),
-                    quick_win=_to_int_score(scores.get("quick_win")),
-                    has_related_links=has_related_links,
-                )
-            )
-        return issues
+        return [_build_issue_view(row) for row in result]
 
     async def get_project_names(self) -> list[str]:
         """Get non-aggregate project names with issues, ordered by display_order."""
