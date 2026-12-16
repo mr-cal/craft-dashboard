@@ -1,8 +1,9 @@
 """Tests for the issue repository."""
 
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from craft_dashboard.models.issue import Issue
 from craft_dashboard.models.issue_activity import IssueActivity
 from craft_dashboard.models.project import Project
@@ -1410,3 +1411,40 @@ class TestSemanticSearch:
         (query,) = session.execute.await_args.args
         compiled = str(query.compile(compile_kwargs={"literal_binds": True}))
         assert "issues.state = 'open'" in compiled
+
+
+class TestSearchSortTiebreaker:
+    """Every issue sort ends with the primary-key tiebreaker.
+
+    OFFSET/LIMIT pagination over tied rows — e.g. the whole unevaluated
+    cohort that coalesces to score 0 — is only stable if the ORDER BY has a
+    unique final term. Without one, Postgres may order ties differently per
+    query, duplicating rows across pages or skipping them. SQLite resolves
+    ties in id order, so the invariant is checked structurally on the
+    compiled ORDER BY rather than behaviorally.
+    """
+
+    @pytest.mark.parametrize(
+        "sort_by",
+        ["impact", "-impact", "age", "-age", "updated", "title", "author", "number"],
+    )
+    async def test_order_by_ends_with_primary_key_tiebreaker(self, sort_by) -> None:
+        session = AsyncMock()
+        session.scalar = AsyncMock(return_value=0)  # the count query
+        session.execute = AsyncMock(return_value=iter([]))  # main query -> no rows
+        bind = MagicMock()
+        bind.dialect.name = "sqlite"
+        session.bind = bind
+
+        await IssueRepository(session).search(
+            IssueFilters(sort_by=sort_by, items_per_page=10)
+        )
+
+        (query,) = session.execute.await_args.args
+        compiled = str(query.compile())
+        order_by = compiled.split("ORDER BY", 1)[1]
+        order_by = order_by.split("LIMIT")[0].split("OFFSET")[0]
+        last_term = order_by.strip().split(",")[-1].strip()
+        assert last_term.startswith("issues.id"), (
+            f"sort {sort_by!r} has no primary-key tiebreaker: {order_by!r}"
+        )

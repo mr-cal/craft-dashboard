@@ -417,18 +417,22 @@ class IssueRepository:
             sort_field = "impact"
             sort_desc = False
 
+        # Every sort ends with Issue.id so OFFSET/LIMIT pagination is stable:
+        # without a unique tiebreaker, Postgres may order tied rows (e.g. the
+        # whole unevaluated cohort at score 0) differently per query, which
+        # duplicates rows across pages or skips them entirely.
         if sort_field == "age":
             col = Issue.created_at
-            query = query.order_by(col.asc() if not sort_desc else col.desc())
+            query = query.order_by(col.asc() if not sort_desc else col.desc(), Issue.id)
         elif sort_field == "updated":
             col = Issue.updated_at
-            query = query.order_by(col.desc() if not sort_desc else col.asc())
+            query = query.order_by(col.desc() if not sort_desc else col.asc(), Issue.id)
         elif sort_field == "title":
             col = Issue.title
-            query = query.order_by(col.asc() if not sort_desc else col.desc())
+            query = query.order_by(col.asc() if not sort_desc else col.desc(), Issue.id)
         elif sort_field == "author":
             col = Issue.author
-            query = query.order_by(col.asc() if not sort_desc else col.desc())
+            query = query.order_by(col.asc() if not sort_desc else col.desc(), Issue.id)
         elif sort_field == "number":
             bind = self.session.bind
             if bind is None:  # sessions are constructed bound
@@ -436,16 +440,16 @@ class IssueRepository:
             numeric_id = _numeric_external_id(bind.dialect.name)
             if sort_desc:
                 query = query.order_by(
-                    Project.name.desc(), numeric_id.desc().nulls_last()
+                    Project.name.desc(), numeric_id.desc().nulls_last(), Issue.id
                 )
             else:
                 query = query.order_by(
-                    Project.name.asc(), numeric_id.asc().nulls_last()
+                    Project.name.asc(), numeric_id.asc().nulls_last(), Issue.id
                 )
         elif sort_field in _SCORE_SORT_FIELDS:
             score_order = func.coalesce(LLMEvaluation.scores[sort_field].as_float(), 0)
             query = query.order_by(
-                score_order.asc() if sort_desc else score_order.desc()
+                score_order.asc() if sort_desc else score_order.desc(), Issue.id
             )
 
         if unbounded:
