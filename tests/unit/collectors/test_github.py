@@ -12,6 +12,7 @@ from craft_dashboard.collectors.github import (
     _fetch_issue_comments,
     _fetch_pr_details,
 )
+from craft_dashboard.collectors.github_issue_store import count_closed_issues
 from craft_dashboard.collectors.github_mapping import (
     compute_issue_hash as _compute_issue_hash,
 )
@@ -1876,3 +1877,56 @@ class TestCollectReleasesGraphQLPath:
         assert hotfix_values["released_at"] == datetime(2025, 3, 1, tzinfo=UTC)
         assert hotfix_values["is_hotfix"] is True
         assert hotfix_values["metadata_"] == {"prerelease": False, "draft": False}
+
+
+class TestCountClosedIssues:
+    """count_closed_issues must treat merged PRs as collected history.
+
+    Fresh-project detection (github.py: is_full_collection) treats a project
+    with zero closed/merged rows as new and runs a full-history collection.
+    Counting only state=="closed" misreads a merged-PR-heavy project as empty.
+    """
+
+    @pytest.mark.asyncio
+    async def test_counts_closed_and_merged_not_open(self, test_db_session) -> None:
+        project = make_project()
+        test_db_session.add(project)
+        await test_db_session.flush()
+        test_db_session.add_all(
+            [
+                make_issue(project_id=project.id, external_id="1", state="open"),
+                make_issue(project_id=project.id, external_id="2", state="closed"),
+                make_issue(project_id=project.id, external_id="3", state="merged"),
+            ]
+        )
+        await test_db_session.commit()
+
+        count = await count_closed_issues(test_db_session, project.id)
+
+        # open is not history; both closed and merged are.
+        assert count == 2
+
+    @pytest.mark.asyncio
+    async def test_ignores_other_projects_and_sources(self, test_db_session) -> None:
+        project = make_project(name="snapcraft")
+        other = make_project(name="charmcraft")
+        test_db_session.add_all([project, other])
+        await test_db_session.flush()
+        test_db_session.add_all(
+            [
+                make_issue(project_id=project.id, external_id="1", state="merged"),
+                make_issue(project_id=other.id, external_id="2", state="closed"),
+                make_issue(
+                    project_id=project.id,
+                    external_id="3",
+                    state="closed",
+                    source="launchpad",
+                ),
+            ]
+        )
+        await test_db_session.commit()
+
+        count = await count_closed_issues(test_db_session, project.id)
+
+        # Only this project's github-sourced closed/merged rows count.
+        assert count == 1

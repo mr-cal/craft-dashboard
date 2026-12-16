@@ -53,14 +53,20 @@ async def count_issues(session: AsyncSession, project_id: int) -> int:
 
 
 async def count_closed_issues(session: AsyncSession, project_id: int) -> int:
-    """Count closed GitHub issues stored for a project."""
+    """Count closed or merged GitHub issues stored for a project.
+
+    Merged PRs are terminal history just like closed issues: fresh-project
+    detection uses this count to decide whether a full-history collection is
+    needed, so a project whose history is mostly merged PRs must not read as
+    empty.
+    """
     result = await session.execute(
         sa.select(sa.func.count())
         .select_from(Issue)
         .where(
             Issue.project_id == project_id,
             Issue.source == "github",
-            Issue.state == "closed",
+            Issue.state.in_(["closed", "merged"]),
         )
     )
     return result.scalar_one()
