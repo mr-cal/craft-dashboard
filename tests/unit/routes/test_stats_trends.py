@@ -926,14 +926,16 @@ class TestBuildSnapshotDict:
                 "bots_open_prs": 5,
                 "internal_open_issues": -9,
                 "internal_open_prs": -11,
-                "median_issue_age": 40,
-                "median_pr_age": 50,
-                "nm_median_issue_age": 41,
-                "nm_median_pr_age": 51,
-                "median_issue_age_internal": 42,
-                "median_pr_age_internal": 52,
-                "median_issue_age_bots": 43,
-                "median_pr_age_bots": 53,
+                # Weighted by open count (alpha=7, beta=9), not a plain mean:
+                # e.g. median_issue_age = (30*7 + 50*9) / 16 = 41.
+                "median_issue_age": 41,
+                "median_pr_age": 51,
+                "nm_median_issue_age": 42,
+                "nm_median_pr_age": 52,
+                "median_issue_age_internal": 43,
+                "median_pr_age_internal": 53,
+                "median_issue_age_bots": 44,
+                "median_pr_age_bots": 54,
                 "closed_issues_year": 39,
                 "closed_prs_year": 44,
                 "nm_closed_issues_year": 49,
@@ -944,6 +946,38 @@ class TestBuildSnapshotDict:
                 "internal_closed_prs_year": -10,
             },
         }
+
+
+class TestBuildSnapshotDictMedianRollupWeighted:
+    """The all-projects median rollup is weighted by open item count.
+
+    A plain mean of per-project medians lets a tiny project with an extreme
+    median dominate the ecosystem median; weighting by open count (matching
+    the time-series aggregate's weighted fallback) makes the rollup reflect
+    where the items actually are.
+    """
+
+    def test_all_projects_median_is_open_count_weighted(self) -> None:
+        projects = {
+            "big": _trend_series(
+                dates=["2024-05-20"],
+                open_issues=[90],
+                open_prs=[10],
+                median_issue_age=[10],
+            ),
+            "small": _trend_series(
+                dates=["2024-05-20"],
+                open_issues=[1],
+                open_prs=[0],
+                median_issue_age=[100],
+            ),
+        }
+
+        snapshot = _build_snapshot_dict(projects)
+
+        # An unweighted mean would be (10 + 100) // 2 = 55. The open-count
+        # weights are big=100, small=1, so the rollup is (10*100 + 100*1)/101.
+        assert snapshot["all-projects"]["median_issue_age"] == 10
 
 
 class TestTrendsPerKeyMedianDenominator:

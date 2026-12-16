@@ -488,20 +488,25 @@ def _build_snapshot_dict(projects: dict[str, dict]) -> dict[str, dict]:
     ]
     ap_snap: dict[str, int] = dict.fromkeys(scalar_snap_keys, 0)
     ap_snap.update(dict.fromkeys(median_snap_keys, 0))
-    median_counts: dict[str, int] = dict.fromkeys(median_snap_keys, 0)
+    # The median-age rollup is weighted by each project's open item count, the
+    # same method the time-series aggregate's weighted fallback uses
+    # (_build_all_projects_aggregate). A plain mean of per-project medians
+    # over-weights small projects and is not comparable to the charted median.
+    median_weights: dict[str, int] = dict.fromkeys(median_snap_keys, 0)
 
     for proj_snap in snapshot.values():
         for k in scalar_snap_keys:
             ap_snap[k] += proj_snap.get(k, 0)
+        weight = max(proj_snap.get("open_issues", 0) + proj_snap.get("open_prs", 0), 1)
         for mk in median_snap_keys:
             val = proj_snap.get(mk, 0)
             if val > 0:
-                ap_snap[mk] += val
-                median_counts[mk] += 1
+                ap_snap[mk] += val * weight
+                median_weights[mk] += weight
 
     for mk in median_snap_keys:
-        if median_counts[mk] > 0:
-            ap_snap[mk] = ap_snap[mk] // median_counts[mk]
+        if median_weights[mk] > 0:
+            ap_snap[mk] = int(ap_snap[mk] / median_weights[mk])
 
     snapshot["all-projects"] = ap_snap
     return snapshot
