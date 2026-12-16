@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import JSON, DateTime, Float, Integer, String
+from sqlalchemy import JSON, DateTime, Float, Index, Integer, String, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from craft_dashboard.models.base import Base
@@ -16,6 +16,20 @@ class CollectionRun(Base):
     """Tracks a single collection run for a source."""
 
     __tablename__ = "collection_runs"
+
+    # At most one "running" row per source: the database-level guard that
+    # closes the check-then-create race between concurrent collection
+    # invocations (e.g. a cron pass and an admin-triggered refresh). See
+    # alembic revision f6a7b8c9d0e1.
+    __table_args__ = (
+        Index(
+            "uq_collection_runs_one_running_per_source",
+            "source",
+            unique=True,
+            postgresql_where=text("status = 'running'"),
+            sqlite_where=text("status = 'running'"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     source: Mapped[str] = mapped_column(String(50), nullable=False, index=True)

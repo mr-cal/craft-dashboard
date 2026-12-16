@@ -6,7 +6,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from craft_dashboard.models.collection_run import CollectionRun
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 
 logger = logging.getLogger(__name__)
 
@@ -57,8 +58,35 @@ async def _wait_for_source_available(
         await asyncio.sleep(poll_interval.total_seconds())
 
 
-async def _create_collection_run(source: str, session_factory: object) -> CollectionRun:
-    """Create a running collection health record."""
+async def _create_collection_run(
+    source: str,
+    session_factory: object,
+    *,
+    stale_after: timedelta = timedelta(hours=6),
+) -> CollectionRun | None:
+    """Atomically create a running collection health record.
+
+    Returns the new run, or ``None`` when a genuine (non-stale) run for this
+    source is already active. A unique partial index on ``(source) WHERE
+    status='running'`` makes the database reject a second concurrent run,
+    closing the check-then-create race — e.g. a cron pass and an admin-
+    triggered refresh both observing the source free. On conflict an abandoned
+    stale blocker is cleared and the create retried once; if a real run is
+    still active, ``None`` tells the caller to wait rather than start a
+    racing second pass.
+    """
+    run = await _try_create_collection_run(source, session_factory)
+    if run is not None:
+        return run
+    if not await _clear_stale_collection_runs(source, session_factory, stale_after):
+        return None  # A genuine run is active; the caller should wait.
+    return await _try_create_collection_run(source, session_factory)
+
+
+async def _try_create_collection_run(
+    source: str, session_factory: object
+) -> CollectionRun | None:
+    """Insert a running row, or return None when the unique guard rejects it."""
     async with session_factory() as session:
         run = CollectionRun(
             source=source,
@@ -69,9 +97,32 @@ async def _create_collection_run(source: str, session_factory: object) -> Collec
             errors=[],
         )
         session.add(run)
-        await session.commit()
+        try:
+            await session.commit()
+        except IntegrityError:
+            await session.rollback()
+            return None
         await session.refresh(run)
         return run
+
+
+async def _clear_stale_collection_runs(
+    source: str, session_factory: object, stale_after: timedelta
+) -> bool:
+    """Mark abandoned running rows failed; return whether any were cleared."""
+    cutoff = datetime.now(UTC) - stale_after
+    async with session_factory() as session:
+        result = await session.execute(
+            update(CollectionRun)
+            .where(
+                CollectionRun.source == source,
+                CollectionRun.status == "running",
+                CollectionRun.started_at < cutoff,
+            )
+            .values(status="failed")
+        )
+        await session.commit()
+        return result.rowcount > 0
 
 
 async def _get_running_collection_run(

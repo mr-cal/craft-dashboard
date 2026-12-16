@@ -100,6 +100,17 @@ async def _main(
             make_collector_call: object,
         ) -> CollectionStats:
             run = await _create_collection_run(source_name, session_factory)
+            if run is None:
+                # A genuine run for this source is already active (the up-front
+                # wait reported the source free, but a concurrent invocation —
+                # e.g. an admin refresh racing a cron pass — claimed it first).
+                # Do not start a racing second pass that would race the
+                # watermark advance.
+                logger.warning(
+                    "Collection run for %s is already active; skipping this invocation",
+                    source_name,
+                )
+                raise SystemExit(1)
             try:
                 source_stats = await make_collector_call(run.id)
             except Exception as exc:

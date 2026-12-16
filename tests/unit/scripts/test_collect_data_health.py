@@ -208,6 +208,61 @@ class TestConcurrencyGuard:
         wait_for_available.assert_awaited_once_with("session-factory", "github")
 
     @pytest.mark.asyncio
+    async def test_main_skips_when_run_guard_reports_busy(self, monkeypatch) -> None:
+        """The up-front wait saw the source free, but a concurrent invocation
+        claimed it before the atomic create. The create reports busy (None) and
+        the invocation aborts instead of starting a racing second pass."""
+        fake_engine = MagicMock()
+        fake_engine.dispose = AsyncMock()
+        settings = SimpleNamespace(
+            log_level="INFO",
+            config_file="craft-dashboard.toml",
+            database_url="postgresql://db/test",
+        )
+        monkeypatch.setattr(collect_data, "Settings", lambda: settings)
+        monkeypatch.setattr(
+            collect_data,
+            "load_config",
+            lambda path: SimpleNamespace(maintainers=[], bots=[]),
+        )
+        monkeypatch.setattr(collect_data, "get_engine", lambda url: fake_engine)
+        monkeypatch.setattr(
+            collect_data, "get_session_factory", lambda engine: "session-factory"
+        )
+        # The wait reports the source free...
+        monkeypatch.setattr(
+            collect_data,
+            "_wait_for_source_available",
+            AsyncMock(return_value=None),
+            raising=False,
+        )
+        # ...but the atomic create reports it busy (a concurrent run won).
+        create_run = AsyncMock(return_value=None)
+        monkeypatch.setattr(
+            collect_data, "_create_collection_run", create_run, raising=False
+        )
+        finish_run = AsyncMock()
+        monkeypatch.setattr(
+            collect_data, "_finish_collection_run", finish_run, raising=False
+        )
+        collect_github = AsyncMock()
+        monkeypatch.setattr(
+            collect_data, "_collect_github", collect_github, raising=False
+        )
+        monkeypatch.setattr(
+            collect_data, "generate_cross_project_snapshot", AsyncMock()
+        )
+
+        with pytest.raises(SystemExit) as excinfo:
+            await collect_data._main("github", 0, [], verbose=False, full_refresh=False)
+
+        assert excinfo.value.code != 0
+        create_run.assert_awaited_once_with("github", "session-factory")
+        # The collection never ran, and no run record was finalized.
+        collect_github.assert_not_awaited()
+        finish_run.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_main_proceeds_when_no_collection_run_exists(
         self, monkeypatch
     ) -> None:
