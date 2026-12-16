@@ -175,12 +175,16 @@ def _had_maintainer_response_by(
     for c in comments:
         if isinstance(c, dict) and c.get("author") in maintainers_set:
             c_time = c.get("created_at")
+            if not c_time:
+                continue
             try:
-                if c_time and datetime.fromisoformat(c_time).astimezone(UTC) <= (
-                    checkpoint
-                ):
-                    return True
+                responded_at = datetime.fromisoformat(c_time).astimezone(UTC)
             except (ValueError, TypeError):
+                # An unparseable timestamp says nothing about *when* the
+                # maintainer responded, so it must not silently clear the
+                # waiting flag. Skip it and keep checking the other comments.
+                continue
+            if responded_at <= checkpoint:
                 return True
     return False
 
