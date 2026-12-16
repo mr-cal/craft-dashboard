@@ -404,17 +404,17 @@ async def issue_list(
     settings = request.app.state.settings
     effective_per_page = _normalize_per_page(_parse_per_page(per_page))
 
-    filters = IssueFilters(
-        project=_normalize_project_filter(project),
+    filters = _build_issue_filters(
+        project=project,
         source=source,
         state=state,
         issue_type=issue_type,
         action=action,
         author_role=author_role,
-        sort_by=sort,
+        sort=sort,
         page=page,
         search=search,
-        items_per_page=effective_per_page,
+        per_page=effective_per_page,
         llm_status=llm_status,
     )
     context = await _build_issue_context(
@@ -460,17 +460,17 @@ async def issue_table_partial(
     settings = request.app.state.settings
     effective_per_page = _normalize_per_page(_parse_per_page(per_page))
 
-    filters = IssueFilters(
-        project=_normalize_project_filter(project),
+    filters = _build_issue_filters(
+        project=project,
         source=source,
         state=state,
         issue_type=issue_type,
         action=action,
         author_role=author_role,
-        sort_by=sort,
+        sort=sort,
         page=page,
         search=search,
-        items_per_page=effective_per_page,
+        per_page=effective_per_page,
         llm_status=llm_status,
     )
     context = await _build_issue_context(
