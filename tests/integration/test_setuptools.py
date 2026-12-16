@@ -24,6 +24,7 @@ import pytest
 pytestmark = [pytest.mark.slow]
 
 
+@pytest.mark.timeout(180)
 def test_packages(project_main_module, tmp_path, request):
     """Check wheel generation from our pyproject.toml"""
     root_dir = Path(request.config.rootdir)
