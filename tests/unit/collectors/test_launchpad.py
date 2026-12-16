@@ -12,6 +12,8 @@ from craft_dashboard.collectors.launchpad import (
 from craft_dashboard.llm.content_hash import compute_content_hash
 from sqlalchemy import create_engine, text
 
+from tests.insert_capture import inserted_values
+
 
 class TestMapLpStatus:
     """Tests for _map_lp_status."""
@@ -120,23 +122,6 @@ class TestCollectBugs:
         mock_lp.projects.__getitem__.return_value = mock_project
         return mock_lp
 
-    def _make_insert_patch(self, captured: dict):
-        """Return a fake insert function that captures values() kwargs."""
-
-        def fake_insert(table):
-            chain = MagicMock()
-            chain.on_conflict_do_update.return_value = MagicMock()
-
-            def capture_values(**kw):
-                captured.update(kw)
-                return chain
-
-            stmt = MagicMock()
-            stmt.values = capture_values
-            return stmt
-
-        return fake_insert
-
     async def test_collect_bugs_author_is_maintainer(self, mocker) -> None:
         """Bugs whose author is in the maintainers list set author_is_maintainer=True."""
         collector = LaunchpadCollector(
@@ -148,16 +133,11 @@ class TestCollectBugs:
             collector, "_get_launchpad", return_value=self._make_mock_lp([mock_task])
         )
 
-        captured: dict = {}
-        mocker.patch(
-            "sqlalchemy.dialects.postgresql.insert",
-            side_effect=self._make_insert_patch(captured),
-        )
-
-        count = await collector.collect_bugs("snapcraft", 1, AsyncMock())
+        session = AsyncMock()
+        count = await collector.collect_bugs("snapcraft", 1, session)
 
         assert count == 1
-        assert captured["author_is_maintainer"] is True
+        assert inserted_values(session, 0)["author_is_maintainer"] is True
 
     async def test_collect_bugs_author_not_maintainer(self, mocker) -> None:
         """Bugs whose author is not in the maintainers list set author_is_maintainer=False."""
@@ -170,16 +150,11 @@ class TestCollectBugs:
             collector, "_get_launchpad", return_value=self._make_mock_lp([mock_task])
         )
 
-        captured: dict = {}
-        mocker.patch(
-            "sqlalchemy.dialects.postgresql.insert",
-            side_effect=self._make_insert_patch(captured),
-        )
-
-        count = await collector.collect_bugs("snapcraft", 1, AsyncMock())
+        session = AsyncMock()
+        count = await collector.collect_bugs("snapcraft", 1, session)
 
         assert count == 1
-        assert captured["author_is_maintainer"] is False
+        assert inserted_values(session, 0)["author_is_maintainer"] is False
 
 
 class TestCollectBugsAuthorExtraction:
@@ -209,21 +184,6 @@ class TestCollectBugsAuthorExtraction:
         mock_lp.projects.__getitem__.return_value = mock_project
         return mock_lp
 
-    def _make_insert_patch(self, captured):
-        def fake_insert(table):
-            chain = MagicMock()
-            chain.on_conflict_do_update.return_value = MagicMock()
-
-            def capture_values(**kw):
-                captured.update(kw)
-                return chain
-
-            stmt = MagicMock()
-            stmt.values = capture_values
-            return stmt
-
-        return fake_insert
-
     async def test_author_extracted_from_url(self, mocker) -> None:
         """Author username is extracted from the last segment of owner_link."""
         collector = LaunchpadCollector(projects=["snapcraft"])
@@ -231,15 +191,11 @@ class TestCollectBugsAuthorExtraction:
         mocker.patch.object(
             collector, "_get_launchpad", return_value=self._make_mock_lp([mock_task])
         )
-        captured = {}
-        mocker.patch(
-            "sqlalchemy.dialects.postgresql.insert",
-            side_effect=self._make_insert_patch(captured),
-        )
-        await collector.collect_bugs("snapcraft", 1, AsyncMock())
+        session = AsyncMock()
+        await collector.collect_bugs("snapcraft", 1, session)
         # The '~' is Launchpad's URL form; stored usernames are bare so
         # Launchpad authors display and compare exactly like GitHub authors.
-        assert captured["author"] == "john-doe"
+        assert inserted_values(session, 0)["author"] == "john-doe"
 
     async def test_author_is_bot_always_false(self, mocker) -> None:
         """Launchpad issues always have author_is_bot=False."""
@@ -248,13 +204,9 @@ class TestCollectBugsAuthorExtraction:
         mocker.patch.object(
             collector, "_get_launchpad", return_value=self._make_mock_lp([mock_task])
         )
-        captured = {}
-        mocker.patch(
-            "sqlalchemy.dialects.postgresql.insert",
-            side_effect=self._make_insert_patch(captured),
-        )
-        await collector.collect_bugs("snapcraft", 1, AsyncMock())
-        assert captured["author_is_bot"] is False
+        session = AsyncMock()
+        await collector.collect_bugs("snapcraft", 1, session)
+        assert inserted_values(session, 0)["author_is_bot"] is False
 
     async def test_comment_authors_stripped_of_tilde(self, mocker) -> None:
         """Comment authors stored in issue comments are bare usernames."""
@@ -274,13 +226,11 @@ class TestCollectBugsAuthorExtraction:
         mocker.patch.object(
             collector, "_get_launchpad", return_value=self._make_mock_lp([mock_task])
         )
-        captured = {}
-        mocker.patch(
-            "sqlalchemy.dialects.postgresql.insert",
-            side_effect=self._make_insert_patch(captured),
-        )
-        await collector.collect_bugs("snapcraft", 1, AsyncMock())
-        assert [c["author"] for c in captured["comments"]] == ["jane-doe"]
+        session = AsyncMock()
+        await collector.collect_bugs("snapcraft", 1, session)
+        assert [c["author"] for c in inserted_values(session, 0)["comments"]] == [
+            "jane-doe"
+        ]
 
     async def test_none_owner_link(self, mocker) -> None:
         """None owner_link results in None author."""
@@ -289,14 +239,11 @@ class TestCollectBugsAuthorExtraction:
         mocker.patch.object(
             collector, "_get_launchpad", return_value=self._make_mock_lp([mock_task])
         )
-        captured = {}
-        mocker.patch(
-            "sqlalchemy.dialects.postgresql.insert",
-            side_effect=self._make_insert_patch(captured),
-        )
-        await collector.collect_bugs("snapcraft", 1, AsyncMock())
-        assert captured["author"] is None
-        assert captured["author_is_maintainer"] is False
+        session = AsyncMock()
+        await collector.collect_bugs("snapcraft", 1, session)
+        values = inserted_values(session, 0)
+        assert values["author"] is None
+        assert values["author_is_maintainer"] is False
 
 
 class TestCollectBugsIncremental:
@@ -559,21 +506,6 @@ class TestCollectBugsComments:
         mock_lp.projects.__getitem__.return_value = mock_project
         return mock_lp
 
-    def _make_insert_patch(self, captured: dict):
-        def fake_insert(table):
-            chain = MagicMock()
-            chain.on_conflict_do_update.return_value = MagicMock()
-
-            def capture_values(**kw):
-                captured.update(kw)
-                return chain
-
-            stmt = MagicMock()
-            stmt.values = capture_values
-            return stmt
-
-        return fake_insert
-
     async def test_comments_stored_on_issue(self, mocker) -> None:
         """Fetched comments (excluding the description) are stored on the Issue."""
         collector = LaunchpadCollector(projects=["snapcraft"])
@@ -594,15 +526,10 @@ class TestCollectBugsComments:
             collector, "_get_launchpad", return_value=self._make_mock_lp([mock_task])
         )
 
-        captured: dict = {}
-        mocker.patch(
-            "sqlalchemy.dialects.postgresql.insert",
-            side_effect=self._make_insert_patch(captured),
-        )
+        session = AsyncMock()
+        await collector.collect_bugs("snapcraft", 1, session)
 
-        await collector.collect_bugs("snapcraft", 1, AsyncMock())
-
-        assert captured["comments"] == [
+        assert inserted_values(session, 0)["comments"] == [
             {
                 "author": "commenter",
                 "body": "A reply",
@@ -628,15 +555,10 @@ class TestCollectBugsComments:
             collector, "_get_launchpad", return_value=self._make_mock_lp([mock_task])
         )
 
-        captured: dict = {}
-        mocker.patch(
-            "sqlalchemy.dialects.postgresql.insert",
-            side_effect=self._make_insert_patch(captured),
-        )
+        session = AsyncMock()
+        await collector.collect_bugs("snapcraft", 1, session)
 
-        await collector.collect_bugs("snapcraft", 1, AsyncMock())
-
-        assert captured["comments"] == []
+        assert inserted_values(session, 0)["comments"] == []
 
     async def test_new_comment_changes_content_hash(self, mocker) -> None:
         """Adding a new comment to an otherwise-unchanged bug changes content_hash."""
@@ -654,13 +576,9 @@ class TestCollectBugsComments:
                 "_get_launchpad",
                 return_value=self._make_mock_lp([mock_task]),
             )
-            captured: dict = {}
-            mocker.patch(
-                "sqlalchemy.dialects.postgresql.insert",
-                side_effect=self._make_insert_patch(captured),
-            )
-            await collector.collect_bugs("snapcraft", 1, AsyncMock())
-            return captured["content_hash"]
+            session = AsyncMock()
+            await collector.collect_bugs("snapcraft", 1, session)
+            return inserted_values(session, 0)["content_hash"]
 
         hash_without_comment = await _run_with_messages([description_message])
         hash_with_comment = await _run_with_messages(
@@ -691,16 +609,11 @@ class TestCollectBugsComments:
             collector, "_get_launchpad", return_value=self._make_mock_lp([mock_task])
         )
 
-        captured: dict = {}
-        mocker.patch(
-            "sqlalchemy.dialects.postgresql.insert",
-            side_effect=self._make_insert_patch(captured),
-        )
-
-        count = await collector.collect_bugs("snapcraft", 1, AsyncMock())
+        session = AsyncMock()
+        count = await collector.collect_bugs("snapcraft", 1, session)
 
         assert count == 1
-        assert captured["comments"] == []
+        assert inserted_values(session, 0)["comments"] == []
 
 
 class TestCollectBugsIssueActivity:

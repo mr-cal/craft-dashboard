@@ -14,21 +14,9 @@ from scripts.collect import projects as collect_projects
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from tests.factories import make_project
+from tests.insert_capture import inserted_statements, inserted_values
 
 _TEST_TOKEN = "ghp_test"
-
-
-class _RecordingInsertStatement:
-    def __init__(self) -> None:
-        self.excluded = MagicMock()
-        self.values_kwargs = None
-
-    def values(self, **kwargs):
-        self.values_kwargs = kwargs
-        return self
-
-    def on_conflict_do_update(self, **_kwargs):
-        return self
 
 
 class _SessionContext:
@@ -40,10 +28,6 @@ class _SessionContext:
 
     async def __aexit__(self, *_exc_info):
         return None
-
-
-def _fake_insert(_table) -> _RecordingInsertStatement:
-    return _RecordingInsertStatement()
 
 
 def _make_rest_issue(number: int = 123) -> MagicMock:
@@ -237,6 +221,14 @@ async def test_open_collection_reads_open_watermark_and_writes_start_time_on_suc
     monkeypatch.setattr(
         github_pass, "DependencyCollector", MagicMock(return_value=dep_collector)
     )
+    # The CI phase would otherwise run the real CIFailureCollector against the
+    # fake (non-async) session below; the failed await is treated as transient
+    # and retried with real backoff sleeps.
+    ci_collector = MagicMock()
+    ci_collector.collect = AsyncMock(return_value=0)
+    monkeypatch.setattr(
+        github_pass, "CIFailureCollector", MagicMock(return_value=ci_collector)
+    )
     monkeypatch.setattr(github_pass, "_get_dep_branches", MagicMock(return_value=[]))
     monkeypatch.setattr(
         github_pass, "_get_or_create_project", AsyncMock(return_value=9)
@@ -318,6 +310,11 @@ async def test_open_watermark_not_advanced_when_collect_issues_raises(
     monkeypatch.setattr(
         github_pass, "DependencyCollector", MagicMock(return_value=dep_collector)
     )
+    ci_collector = MagicMock()
+    ci_collector.collect = AsyncMock(return_value=0)
+    monkeypatch.setattr(
+        github_pass, "CIFailureCollector", MagicMock(return_value=ci_collector)
+    )
     monkeypatch.setattr(github_pass, "_get_dep_branches", MagicMock(return_value=[]))
     monkeypatch.setattr(
         github_pass, "_get_or_create_project", AsyncMock(return_value=9)
@@ -394,23 +391,14 @@ async def test_collect_issues_does_not_commit_when_iterator_raises_after_staging
     mocker.patch(
         "craft_dashboard.collectors.github._fetch_issue_comments", return_value=[]
     )
-    statements = []
-
-    def recording_insert(_table):
-        stmt = _fake_insert(_table)
-        statements.append(stmt)
-        return stmt
-
-    mocker.patch("sqlalchemy.dialects.postgresql.insert", side_effect=recording_insert)
-
     with pytest.raises(RuntimeError, match="second page failed"):
         await collector.collect_issues("repo", 1, session, state="all")
 
     # NOTE: looks suspect -- one issue/activity is staged before the page error,
     # but collect_issues itself does not commit it. The caller's session
     # handling decides whether that staged partial work is rolled back.
-    assert len(statements) == 1
-    assert statements[0].values_kwargs["external_id"] == "123"
+    assert len(inserted_statements(session)) == 1
+    assert inserted_values(session, 0)["external_id"] == "123"
     session.add.assert_called_once()
     session.commit.assert_not_awaited()
 
@@ -437,8 +425,6 @@ async def test_collect_issues_uses_explicit_since_as_rest_watermark(mocker) -> N
     mocker.patch(
         "craft_dashboard.collectors.github._fetch_issue_comments", return_value=[]
     )
-    mocker.patch("sqlalchemy.dialects.postgresql.insert", side_effect=_fake_insert)
-
     count = await collector.collect_issues("repo", 1, session, state="all", since=since)
 
     assert count == 1

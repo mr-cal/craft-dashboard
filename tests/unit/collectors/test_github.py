@@ -24,6 +24,7 @@ from sqlalchemy.dialects.sqlite.base import SQLiteTypeCompiler
 from sqlalchemy.sql.dml import Insert
 
 from tests.factories import make_issue, make_project
+from tests.insert_capture import inserted_statements, inserted_values
 
 if not hasattr(SQLiteTypeCompiler, "visit_JSONB"):
     SQLiteTypeCompiler.visit_JSONB = lambda self, type_, **kw: "TEXT"
@@ -557,18 +558,6 @@ class TestCollectIssuesRefreshBehavior:
 class TestCollectIssuesGraphQLOpenPath:
     """Tests for GraphQL-backed open issue/PR collection."""
 
-    class _RecordingInsertStatement:
-        def __init__(self) -> None:
-            self.excluded = MagicMock()
-            self.values_kwargs: dict | None = None
-
-        def values(self, **kwargs):
-            self.values_kwargs = kwargs
-            return self
-
-        def on_conflict_do_update(self, **_kwargs):
-            return self
-
     @staticmethod
     def _make_existing_result(
         last_fetched: datetime | None = None,
@@ -717,22 +706,8 @@ class TestCollectIssuesGraphQLOpenPath:
             return_value=iter(pr_nodes),
         )
 
-        statements: list[
-            TestCollectIssuesGraphQLOpenPath._RecordingInsertStatement
-        ] = []
-
-        def fake_insert(_table):
-            stmt = TestCollectIssuesGraphQLOpenPath._RecordingInsertStatement()
-            statements.append(stmt)
-            return stmt
-
         session = self._make_session_with_no_existing_issue(fetch_count=2)
         since = datetime(2025, 1, 9, tzinfo=UTC)
-
-        mocker.patch(
-            "sqlalchemy.dialects.postgresql.insert",
-            side_effect=fake_insert,
-        )
 
         count = await collector.collect_issues(
             "repo", 1, session, state="open", since=since
@@ -752,8 +727,7 @@ class TestCollectIssuesGraphQLOpenPath:
         )
         session.commit.assert_awaited_once()
 
-        issue_values = statements[0].values_kwargs
-        assert issue_values is not None
+        issue_values = inserted_values(session, 0)
         assert issue_values["issue_type"] == "issue"
         assert issue_values["state"] == "open"
         assert issue_values["labels"] == ["bug", "priority-high"]
@@ -767,10 +741,9 @@ class TestCollectIssuesGraphQLOpenPath:
                 "type": "comment",
             }
         ]
-        assert issue_values["metadata_"] == {}
+        assert issue_values["metadata"] == {}
 
-        pr_values = statements[1].values_kwargs
-        assert pr_values is not None
+        pr_values = inserted_values(session, 1)
         assert pr_values["issue_type"] == "pull_request"
         assert pr_values["state"] == "open"
         assert pr_values["labels"] == ["enhancement"]
@@ -784,7 +757,7 @@ class TestCollectIssuesGraphQLOpenPath:
                 "type": "comment",
             }
         ]
-        assert pr_values["metadata_"] == {
+        assert pr_values["metadata"] == {
             "review_status": "approved",
             "review_count": 1,
             "unresolved_review_comments": 1,
@@ -857,19 +830,6 @@ class TestCollectIssuesGraphQLOpenPath:
             return_value=iter(pr_nodes),
         )
 
-        statements: list[
-            TestCollectIssuesGraphQLOpenPath._RecordingInsertStatement
-        ] = []
-
-        def fake_insert(_table):
-            stmt = TestCollectIssuesGraphQLOpenPath._RecordingInsertStatement()
-            statements.append(stmt)
-            return stmt
-
-        mocker.patch(
-            "sqlalchemy.dialects.postgresql.insert",
-            side_effect=fake_insert,
-        )
         session = self._make_session_with_no_existing_issue(fetch_count=2)
 
         count = await collector.collect_issues(
@@ -877,7 +837,7 @@ class TestCollectIssuesGraphQLOpenPath:
         )
 
         assert count == 2
-        assert [stmt.values_kwargs["issue_type"] for stmt in statements] == [
+        assert [inserted_values(session, i)["issue_type"] for i in (0, 1)] == [
             "issue",
             "pull_request",
         ]
@@ -900,28 +860,15 @@ class TestCollectIssuesGraphQLOpenPath:
             return_value=iter([]),
         )
 
-        statements: list[
-            TestCollectIssuesGraphQLOpenPath._RecordingInsertStatement
-        ] = []
-
-        def fake_insert(_table):
-            stmt = TestCollectIssuesGraphQLOpenPath._RecordingInsertStatement()
-            statements.append(stmt)
-            return stmt
-
-        mocker.patch(
-            "sqlalchemy.dialects.postgresql.insert",
-            side_effect=fake_insert,
-        )
         session = self._make_session_with_no_existing_issue(fetch_count=1)
 
         count = await collector.collect_issues("repo", 1, session, state="open")
 
         assert count == 1
-        assert statements[0].values_kwargs is not None
-        assert statements[0].values_kwargs["author"] is None
-        assert statements[0].values_kwargs["author_is_maintainer"] is False
-        assert statements[0].values_kwargs["author_is_bot"] is False
+        values = inserted_values(session, 0)
+        assert values["author"] is None
+        assert values["author_is_maintainer"] is False
+        assert values["author_is_bot"] is False
 
     async def test_collect_issues_handles_graphql_partial_error_null_nested_fields(
         self, mocker
@@ -954,27 +901,14 @@ class TestCollectIssuesGraphQLOpenPath:
             return_value=iter([]),
         )
 
-        statements: list[
-            TestCollectIssuesGraphQLOpenPath._RecordingInsertStatement
-        ] = []
-
-        def fake_insert(_table):
-            stmt = TestCollectIssuesGraphQLOpenPath._RecordingInsertStatement()
-            statements.append(stmt)
-            return stmt
-
-        mocker.patch(
-            "sqlalchemy.dialects.postgresql.insert",
-            side_effect=fake_insert,
-        )
         session = self._make_session_with_no_existing_issue(fetch_count=1)
 
         count = await collector.collect_issues("repo", 1, session, state="open")
 
         assert count == 1
-        assert statements[0].values_kwargs is not None
-        assert statements[0].values_kwargs["labels"] == []
-        assert statements[0].values_kwargs["comments"] == []
+        values = inserted_values(session, 0)
+        assert values["labels"] == []
+        assert values["comments"] == []
 
     async def test_collect_issues_reconciles_missing_open_items(self, mocker) -> None:
         collector = GitHubCollector(token=_TEST_TOKEN, org="canonical")
@@ -1677,18 +1611,6 @@ class TestCollectIssuesActivityRecording:
 class TestCollectReleasesGraphQLPath:
     """Tests for GraphQL-backed release and hotfix branch enumeration."""
 
-    class _RecordingInsertStatement:
-        def __init__(self) -> None:
-            self.excluded = MagicMock()
-            self.values_kwargs: dict | None = None
-
-        def values(self, **kwargs):
-            self.values_kwargs = kwargs
-            return self
-
-        def on_conflict_do_update(self, **_kwargs):
-            return self
-
     @staticmethod
     def _make_metadata_result(metadata: dict | None = None) -> MagicMock:
         result = MagicMock()
@@ -1762,18 +1684,6 @@ class TestCollectReleasesGraphQLPath:
             return_value=(release_nodes, branch_names),
         )
 
-        statements: list[TestCollectReleasesGraphQLPath._RecordingInsertStatement] = []
-
-        def fake_insert(_table):
-            stmt = TestCollectReleasesGraphQLPath._RecordingInsertStatement()
-            statements.append(stmt)
-            return stmt
-
-        mocker.patch(
-            "sqlalchemy.dialects.postgresql.insert",
-            side_effect=fake_insert,
-        )
-
         session = AsyncMock()
         # Two leading Nones: reconcile_branches upserts one registry row per
         # tracked branch before the release loop runs.
@@ -1810,25 +1720,23 @@ class TestCollectReleasesGraphQLPath:
 
         # Two registry upserts from reconcile_branches, then two release
         # upserts (main, hotfix/4.3).
-        assert len(statements) == 4
+        assert len(inserted_statements(session)) == 4
 
-        main_values = statements[2].values_kwargs
-        assert main_values is not None
+        main_values = inserted_values(session, 2)
         assert main_values["project_id"] == 7
         assert main_values["version"] == "4.4.1"
         assert main_values["branch"] == "main"
         assert main_values["released_at"] == datetime(2025, 4, 2, tzinfo=UTC)
         assert main_values["is_hotfix"] is False
-        assert main_values["metadata_"] == {"prerelease": False, "draft": False}
+        assert main_values["metadata"] == {"prerelease": False, "draft": False}
 
-        hotfix_values = statements[3].values_kwargs
-        assert hotfix_values is not None
+        hotfix_values = inserted_values(session, 3)
         assert hotfix_values["project_id"] == 7
         assert hotfix_values["version"] == "4.3.2"
         assert hotfix_values["branch"] == "hotfix/4.3"
         assert hotfix_values["released_at"] == datetime(2025, 3, 1, tzinfo=UTC)
         assert hotfix_values["is_hotfix"] is True
-        assert hotfix_values["metadata_"] == {"prerelease": False, "draft": False}
+        assert hotfix_values["metadata"] == {"prerelease": False, "draft": False}
 
 
 class TestCountClosedIssues:
